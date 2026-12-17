@@ -1,0 +1,541 @@
+import {model, ends, readingCards, continuation} from './model.js'
+import {icon,logo,avatar} from './icons.js'
+
+const portable=document.documentElement.hasAttribute('data-portable')
+const storagePrefix=portable?'galpi:v1:':''
+const $ = sel => document.querySelector(sel)
+const app = $('#app'), sheet = $('#sheet')
+const esc = v => String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const short = (v,n=65) => v.length>n ? v.slice(0,n)+'…' : v
+const btn = (a,label,cls='',title='') => `<button type="button" data-do="${a}" class="${cls}" ${title?'aria-label="'+title+'"':''}>${label}</button>`
+const square = (a,i,label) => btn(a,icon(i,22),'square',label)
+const link = (href,label,cls='') => `<a href="#${href}" class="${cls}">${label}</a>`
+const small = t=>`<span class="meta">${t}</span>`
+const tag = t=>`<span class="chip">${t}</span>`
+let db, m, latest=false, shelfTab=0, form, timer, pending=false
+const storage = {
+  read(key,def){try{return JSON.parse(localStorage.getItem(storagePrefix+db.me.id+':'+key))??def}catch{return def}},
+  save(key,v){try{localStorage.setItem(storagePrefix+db.me.id+':'+key,JSON.stringify(v))}catch{toast('이 기기에서 저장할 수 없어요.')}}
+}
+function toast(msg) {
+  if (sheet.open) { $('#sheet .error').textContent=msg;return }
+  clearTimeout(timer)
+  $('#notice').textContent=msg
+  timer=setTimeout(()=>$('#notice').textContent='',2450)
+}
+function time(t) {
+  const diff=Math.max(0,Math.floor((Date.now()-t)/60000))
+  return diff<1?'방금':diff<60?diff+'분 전':diff<1440?Math.floor(diff/60)+'시간 전':Math.floor(diff/1440)+'일 전'
+}
+function show(title,html) {
+  sheet.innerHTML=`<div class="bar"><h2 id="dialogTitle">${title}</h2>${square('close','close','닫기')}</div><div class="error" role="alert"></div>${html}`
+  sheet.setAttribute('aria-labelledby','dialogTitle')
+  if(!sheet.open) sheet.showModal()
+  sheet.scrollTop=0
+}
+function setData(data){db=data;m=model(db.scenes)}
+async function api(body) {
+  if(portable){
+    const {browserState}=await import('./portable.js')
+    const data=browserState(body)
+    setData(data)
+    return data.result
+  }
+  const res=await fetch('/api',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'})
+  const data=await res.json()
+  if (!res.ok) throw Error(data.error)
+  setData(data)
+  return data.result
+}
+function title(s){const r=m.path(s.id)[0].s;return esc(r.title||short(r.body,22))}
+function header(text,action=''){
+  return `<header class="inner">${square('back','back','뒤로')}<strong>${text}</strong>${action||'<span style="width:38px"></span>'}</header>`
+}
+function nav(page='home'){
+  return `<nav class="nav">${link('home',icon('home',23)+'발견',page==='home'?'active':'')}<a class="new" href="#write" aria-label="새 글">${icon('plus',26)}</a>${link('shelf',icon('shelf',23)+'내 서재',page==='shelf'?'active':'')}</nav>`
+}
+function author(s){
+  return `<div class="bar meta"><div class="row">${avatar(s.user)}<div><div class="row"><strong>${esc(s.name)}</strong>· ${time(s.time)}</div><small>${title(s)}</small></div></div>${square('more:'+s.id,'more','장면 메뉴')}</div>`
+}
+function actions(s,cut=s.body.length){
+  const liked=s.likes.some(v=>v.user===db.me.id)
+  return `<div class="actions">${btn('like:'+s.id,icon('heart',20,liked)+s.likes.length,liked?'liked':'',liked?'좋아요 취소':'좋아요')}
+    ${btn('comments:'+s.id+':'+cut,icon('comment')+visibleComments(s,cut).length,'','댓글')}
+    ${btn('share:'+s.id,icon('share',19),'','경로 공유')}
+    ${link('write/'+s.id+'/'+cut,icon('write',16)+'이어쓰기','cta')}</div>`
+}
+function card(s){
+  const prefix=s.parent?m.get(s.parent).body.slice(0,s.cut).slice(-55):''
+  return `<article>${author(s)}${link('read/'+s.id,(prefix?'<span class="context">'+esc(prefix)+'</span>':'')+esc(short(s.body.trim(),200)),'excerpt')}${actions(s)}</article>`
+}
+function home(){
+  const root=m.get(1), best=m.routes(1)[0]
+  return `<header><a class="brand" href="#home">${logo}갈피</a><div class="row">${square('search','search','검색')}${btn('profile',avatar(db.me.id),'square','내 프로필')}</div></header>
+   ${!root?'':`<section class="hero"><span class="tag">${icon('book',16)} 오늘의 소설</span>
+     <a class="cover" href="#read/${continuation(m,{id:root.id},0)}"><h1>마지막 문자</h1><p>죽은 엄마에게서 문자가 왔다.<br>‘문 열지 마.’</p></a>
+     ${link('read/'+best.id,(best.end?'추천 완결본 읽기':'연재 중인 이야기 읽기')+icon('arrow',17))}</section>`}
+   <div class="tabs">${btn('hot','추천',latest?'':'active')}${btn('latest','최신',latest?'active':'')}</div>
+   ${m.feed(latest).map(card).join('')||'<p class="empty">새 글로 이야기를 시작해 보세요.</p>'}${nav()}`
+}
+function pick(s,label='',active=false){
+  return link('read/'+s.id,`<span>${esc(short(s.body.trim()))}</span>${small((label?label+' · ':'')+esc(s.name)+' · '+(s.end?'완결':'이어 쓰는 중'))}`,'pick'+(active?' selected':''))
+}
+function branchLinks(s,limit) {
+  const groups=new Map()
+  for(const child of m.next(s.id)){
+    if(child.cut>limit)continue
+    groups.set(child.cut,(groups.get(child.cut)||0)+1)
+  }
+  return [...groups].sort(([a],[b])=>a-b).map(([pos,count])=>{
+    const alts=count+(pos<s.body.length?1:0)-1
+    if(!alts)return ''
+    const quote=Array.from(s.body.slice(0,pos)).slice(-18).join('')
+    return btn('point:'+s.id+':'+pos,esc('“'+quote+'” 뒤')+' · 다른 전개 '+alts,'point')
+  }).join('')
+}
+function pointList(id,pos) {
+  const s=m.get(id)
+  const kids=m.next(id).filter(k=>k.cut===pos)
+  show('이 지점에서 갈라진 글',
+    '<p class="meta">'+esc(s.body.slice(0,pos).slice(-50))+'</p>'+
+    (pos<s.body.length ? pick({...s,body:s.body.slice(pos)},'원문 계속') : '')+
+    kids.map(k=>pick(k)).join('')+link('write/'+id+'/'+pos,'이 위치에서 이어쓰기','primary wide'))
+}
+let peek=null, pages=[]
+const atFork=(page,p)=>page.fork?.id===p.id&&page.fork.pos===p.pos
+const anchorId=p=>'fork-'+p.id+'-'+p.pos
+const cardLimit=()=>Math.max(105,Math.min(280,Math.floor((Math.min(innerWidth,480)-82)/18)*Math.floor((innerHeight-410)/36)))
+function visibleComments(s,pos){
+  return s.comments.filter(c=>(c.pos??s.body.length)<=pos)
+}
+function reactionBar(page,index){
+  const pieces=page.pieces
+  if(!pieces.length)return ''
+  const {s,to}=pieces[0], multi=pieces.length>1
+  const liked=s.likes.some(l=>l.user===db.me.id)
+  const names=[...new Map(pieces.map(p=>[p.s.user,p.s.name])).values()]
+  const count=pieces.reduce((sum,p)=>sum+visibleComments(p.s,p.to).length,0)
+  const notes=pieces.reduce((sum,p)=>sum+(p.s.notes||[]).filter(n=>n.pos<=p.to).length,0)
+  return `<div class="reactions">
+    ${btn('writers:'+index,avatar(s.user)+'<span>'+esc(names[0])+(names.length>1?' 외 '+(names.length-1)+'명':'')+'</span>','byline','이 대목의 작가와 구절')}
+    ${btn(multi?'hearts:'+index:'like:'+s.id,icon('heart',19,!multi&&liked)+(multi?'좋아요':s.likes.length),!multi&&liked?'reacted':'',multi?'좋아요를 보낼 구절 선택':liked?'좋아요 취소':'좋아요')}
+    ${btn('talk:'+index,icon('comment',19)+(count+notes),'','댓글과 전개 감상')}</div>`
+}
+function spread(page,index){
+  const {fork,pieces}=page
+  const alt=peek&&atFork(page,peek)
+  let nav=''
+  if(fork){
+    const {keys,active}=fork
+    const at=keys.indexOf(alt?peek.key:active)
+    const marks=keys.length<=8?keys.map((key,i)=>`<i class="${at===i?'here':''}"></i>`).join(''):''
+    nav=`<div class="crossing">
+      ${btn('left:'+index,icon('back'),'turn','이전 전개')}
+      <div><b>${icon('branch',15)} ${alt?'다른 전개 미리보기':'다른 전개 보기'} <span>${at+1} / ${keys.length}</span></b>
+      <div class="markers">${marks}</div></div>
+      ${btn('right:'+index,icon('back'),'turn next','다음 전개')}</div>`
+  }
+  return `<section class="leaf${fork?' choice':''}${alt?' peeking':''}" data-page="${index}" ${fork?'id="'+anchorId(fork)+'" tabindex="0" aria-label="좌우로 다른 전개 보기"':''}>
+    ${nav}<div class="prose">${pieces.map((p,i)=>`<span class="passage" data-do="line:${index}:${i}">${i===0?esc(p.text).replace(/^\s*\n/,v=>'<span class="line-breaks">'+v+'</span>'):esc(p.text)}</span>`).join('')}</div>
+    ${pieces.length?reactionBar(page,index):'<p class="hint">여기까지 읽었어요. 옆으로 넘겨 다음 이야기를 보세요.</p>'}
+    ${alt?`<div class="decision">${btn('cancelPeek','비교 닫기','secondary') }${btn('keepPeek','이 전개로 계속 읽기','primary')}</div>`:''}
+  </section>`
+}
+function cardReader(id){
+  const limit=peek?.limit||cardLimit()
+  pages=readingCards(m,id,limit)
+  const idx=peek?pages.findIndex(p=>atFork(p,peek)):-1
+  if(peek){
+    const fork=pages[idx]?.fork
+    if(!fork||!fork.keys.includes(peek.key)||!m.get(peek.target))peek=null
+    else{
+      const variant=readingCards(m,peek.target,limit).find(p=>atFork(p,peek))
+      pages=pages.slice(0,idx+1)
+      pages[idx]={...variant,fork,pieces:variant?.pieces||[]}
+    }
+  }
+  return '<div class="reading">'+pages.map(spread).join('')+'</div>'
+}
+function flip(index,offset){
+  const p=pages[index]?.fork
+  if(!p)return
+  if(peek&&!atFork(pages[index],peek)){restorePeek();return}
+  const keys=p.keys
+  const key=keys[(keys.indexOf(peek?.key??p.active)+offset+keys.length)%keys.length]
+  if(key===p.active)return restorePeek()
+  const y=window.scrollY
+  peek={...p,key,target:continuation(m,p,key),y:peek?.y??y,limit:peek?.limit??cardLimit()}
+  render()
+  const el=document.getElementById(anchorId(p))
+  window.scrollTo(0,y)
+  if(el.getBoundingClientRect().top>innerHeight*.48||el.getBoundingClientRect().top<52)
+    el.scrollIntoView({block:'start'})
+  el.focus({preventScroll:true})
+}
+function restorePeek(){
+  if(!peek)return
+  const p=peek
+  peek=null
+  render()
+  window.scrollTo(0,p.y)
+  document.getElementById(anchorId(p))?.focus({preventScroll:true})
+}
+async function keepPeek(){
+  if(!peek)return
+  const p=peek
+  await api()
+  if(!m.get(p.target)||!m.get(+location.hash.split('/')[1])){
+    peek=null;render();return toast('지금은 볼 수 없는 전개예요.')
+  }
+  const back={hash:location.hash,y:p.y}
+  history.replaceState({...history.state,y:p.y},'')
+  history.pushState({back:true,returnTo:back},'','#read/'+p.target)
+  paint()
+  const el=document.getElementById(anchorId(p))
+  el?.scrollIntoView({block:'start'})
+  el?.focus({preventScroll:true})
+}
+function ending(parts,tail){
+  if(!tail.end||!db.readerVersion)return ''
+  const liked=tail.bookLikes?.includes(db.me.id)
+  const writers=new Map(parts.map(({s})=>[s.user,s.name]))
+  return `<section class="ending">
+    <div class="eyebrow">완결</div>
+    <h2>함께 쓴 작가</h2><p>${[...writers.values()].map(esc).join(' · ')}</p>
+    ${writers.has(db.me.id)?'<p>내가 참여한 한 편 · 좋아요 '+(tail.bookLikes?.length||0)+'</p>':
+    btn('bookLike:'+tail.id,icon('heart',18,liked)+(liked?'한 편 좋아요 취소':'이 한 편이 좋아요')+' '+(tail.bookLikes?.length||0),liked?'book voted':'book')}
+    <small>작가별 좋아요와 별개로 저장되며 추천에는 반영되지 않아요.</small>
+  </section>`
+}
+function reader(id) {
+  const parts=m.path(id), root=parts[0].s, routes=m.routes(root.id), best=routes[0], tail=m.get(id)
+  const label=best.end?(best.votes?'추천 완결본':'첫 완결본'):'연재 중'
+  const historyIds=storage.read('read',[]).filter(n=>n!==id)
+  storage.save('read',[id,...historyIds].slice(0,60))
+  const long=parts.reduce((n,p)=>n+p.cut,0)>=1000
+  const alternatives=routes.some(r=>r.id!==id)?btn('routes:'+id,icon('branch',17)+'다른 전개 '+routes.filter(r=>r.id!==id).length,'secondary'):''
+  const content=cardReader(id)
+  const follow=m.next(id).filter(k=>k.cut===tail.body.length)
+  const returning=history.state?.returnTo
+  const count=pages.filter(p=>p.fork).length
+  return header(peek?btn('cancelPeek','읽던 곳으로','cta'):returning?btn('return','읽던 곳으로','cta'):portable?'체험판 · 이 브라우저에만 저장':db.demo?'작품 읽기 · 체험판':'작품 읽기',square('share:'+(peek?.target??id),'share','경로 공유'))+
+    `<section class="book-view">
+    <div class="book-title${root.id===1?' moon':''}">
+      <div>${id===best.id?label:tail.end?'다른 결말':'이야기'} · ${new Set(parts.map(p=>p.s.user)).size}명 참여</div>
+      <h1>${title(root)}</h1>
+    </div>
+    ${long?`<div class="book-tools">${btn('authors',icon('book',17)+'장면별 작가','secondary')}${alternatives}</div>`:''}
+    ${count?'<div class="guide">'+icon('branch',16)+'갈림길에서 좌우로 넘겨 보세요'+(long?btn('jump','갈림길로 ↓','cta'):'')+'</div>':''}
+    ${content}
+    ${peek?'':`${ending(parts,tail)}
+      ${follow.length===1?link('read/'+continuation(m,{id},follow[0].id),(tail.end?'후일담 읽기':'다음 장면 읽기')+icon('arrow',16),'secondary wide'):''}
+      <div class="row">${link('write/'+id+'/'+tail.body.length,icon('write',18)+'이어쓰기','primary')}
+      ${long?'':alternatives}</div>
+      ${id!==best.id?link('read/'+best.id,label+' 읽기 '+icon('arrow',16),'secondary wide'):''}
+      <div class="bar" id="authors" tabindex="-1"><h2>장면별로 보기</h2>${long?btn('start','처음으로 ↑','cta'):''}</div>
+      ${parts.map(({s,cut,text})=>`<section class="unit">${author(s)}<p>${esc(short(text,85))}</p>
+        ${branchLinks(s,cut)}<div class="bar">${link('fork/'+s.id+'/'+cut,icon('branch',16)+'여기서 다르게 쓰기','cta')}
+          ${s.id!==id?link('read/'+s.id,'원문 보기','meta'):''}</div>
+        ${actions(s,cut)}</section>`).join('')}`}
+    </section>`+nav()
+}
+function routeList(id){
+  const routes=m.routes(m.path(id)[0].s.id)
+  show('다른 전개',routes.map((s,i)=>pick(s,(i===0?'추천 · ':'')+(s.id===id?'읽는 중':s.id===2?'원래 결말':s.end?'다른 결말':'연재 중'),s.id===id)).join(''))
+}
+const drafts=new Map()
+function lineMenu(index,i){
+  const p=pages[index].pieces[i]
+  const {s,to}=p
+  const liked=s.likes.some(r=>r.user===db.me.id)
+  show(esc(s.name)+'의 장면',`<div class="snippet">${esc(short(p.text.trim(),100))}</div>
+    <div class="row">${btn('lineLike:'+index+':'+i,icon('heart',18,liked)+(liked?'좋아요 취소':'좋아요')+' '+s.likes.length,'secondary')}
+    ${btn('comments:'+s.id+':'+to,icon('comment',18)+'댓글 '+visibleComments(s,to).length,'primary')}</div>
+    ${db.readerVersion?btn('pathNote:'+s.id+':'+to,'여기까지의 전개에 감상 남기기','pick'):''}`)
+}
+function choosePiece(index,mode){
+  const {pieces}=pages[index]
+  const last=pieces.at(-1)
+  if(mode==='talk'&&pieces.length===1)return comments(last.s.id,last.to)
+  show(mode==='talk'?'댓글과 감상':mode==='hearts'?'어느 구절이 좋았나요?':'이 대목의 작가',
+    pieces.map(({s,text,to},i)=>{
+      const liked=s.likes.some(v=>v.user===db.me.id)
+      const action=mode==='hearts'?'lineLike:'+index+':'+i:mode==='talk'?'comments:'+s.id+':'+to:'line:'+index+':'+i
+      const count=visibleComments(s,to).length+(s.notes||[]).filter(n=>n.pos<=to).length
+      const mark=mode==='hearts'?icon('heart',17,liked)+(liked?' 취소':' 좋아요'):mode==='talk'?'댓글 '+count:''
+      return btn(action,'<strong>'+esc(s.name)+'　'+mark+'</strong><span>'+esc(short(text.trim()))+'</span>','pick')
+    }).join('')+(db.readerVersion&&mode==='talk'?btn('pathNote:'+last.s.id+':'+last.to,'여기까지의 전개에 감상 남기기','secondary wide'):''))
+}
+function comments(id,pos,kind='scene'){
+  const s=m.get(id)
+  if(!s){sheet.close();return toast('지금은 볼 수 없는 장면이에요.')}
+  if(!db.readerVersion&&pos&&pos<s.body.length){
+    return show('원문 장면 댓글',link('read/'+id,'전체 장면에서 댓글 보기','primary wide'))
+  }
+  const cut=pos||s.body.length
+  const group=kind==='path'
+  const notes=(s.notes||[]).filter(n=>n.pos<=cut)
+  const rows=group?notes:visibleComments(s,cut)
+  const key=[db.me.id,kind,id,cut].join(':')
+  const quote=v=>esc(Array.from(s.body.slice(0,v).trim()).slice(-44).join(''))
+  const tabs=db.readerVersion?`<div class="tabs note-tabs">
+    ${btn('comments:'+id+':'+cut,'이 장면',group?'':'active')}
+    ${btn('pathNote:'+id+':'+cut,'여기까지의 전개'+(notes.length?' '+notes.length:''),group?'active':'')}</div>`:''
+  show(group?'전개 감상 '+rows.length:'댓글 '+rows.length,
+    tabs+(portable?'<p class="meta">이 브라우저에만 저장되며 다른 독자에게 전송되지 않아요.</p>':'')+`<div class="snippet"><b>${group?'함께 쓴 전개':esc(s.name)+'의 장면'}</b><br>${quote(cut)}</div>
+    <form id="comment" class="row" data-id="${id}" data-pos="${cut}" data-key="${key}" data-kind="${kind}">
+    <input aria-label="댓글 내용" placeholder="${group?'전개에 감상 남기기':'댓글 남기기'}" maxlength="500" required><button class="primary">등록</button></form>`+
+    (rows.slice().reverse().map(c=>`<div class="comment"><strong>${esc(c.name)}</strong>${c.pos&&c.pos!==cut?'<small>“'+quote(c.pos)+'”</small>':''}${esc(c.body)}</div>`).join('')||'<p class="empty">'+(group?'첫 감상을 남겨 보세요.':'첫 댓글을 남겨 보세요.')+'</p>'))
+  const input=$('#comment input')
+  input.value=drafts.get(key)?.body||''
+  input.oninput=()=>drafts.set(key,{body:input.value,key:crypto.randomUUID()})
+}
+function shelf() {
+  const mine=db.scenes.filter(s=>s.user===db.me.id).reverse()
+  const replies=db.scenes.filter(s=>s.parent && m.get(s.parent).user===db.me.id && s.user!==db.me.id).reverse()
+  const rows=[storage.read('read',[]).map(id=>m.get(id)).filter(Boolean),mine,replies][shelfTab]
+  return `<header><h1>내 서재</h1>${btn('profile',avatar(db.me.id)+esc(db.me.name))}</header>
+    <div class="tabs">${['최근 읽은 글','내 글','이어진 글'].map((v,i)=>btn('tab:'+i,v,i===shelfTab?'active':'')).join('')}</div>
+    <section class="section">${rows.map(s=>pick(s,title(s))).join('')||'<p class="empty">아직 글이 없어요. 발견에서 시작해 보세요.</p>'}
+    ${db.blocked.length?'<h2>차단한 작가</h2>'+db.blocked.map(u=>btn('unblock:'+u.id,esc(u.name)+' · 차단 해제','pick')).join(''):''}</section>${nav('shelf')}`
+}
+function editor(s,max,fork) {
+  const base=s?.body.slice(0,max)||'', key='draft:'+location.hash
+  const old=storage.read(key,{})
+  const points=ends(base)
+  const sentence=base.search(/[.!?。]/)+1
+  const start=fork && sentence && sentence<max && points.includes(sentence)?sentence:max
+  const prefix=s ? m.path(s.id).slice(0,-1).map(part=>part.text).join('') : ''
+  form={key,s,base,prefix,points,request:old.request||crypto.randomUUID()}
+  return header(s?'다음 장면 쓰기':'새 글')+
+    `<form id="write" class="pad stack">
+      ${s?`<h2>${title(s)}</h2><div class="bar"><strong>여기까지 이어받기</strong>${small('본문에서 위치 선택')}</div>
+      <div id="cut" class="cut"></div>
+      <div class="row">${square('minus','back','한 글자 앞으로')}<input type="range" aria-label="이어받을 위치" id="at" min="0" max="${points.length-1}" value="${old.at??points.indexOf(start)}">${square('plus','arrow','한 글자 뒤로')}</div>
+      ${small('첫 글자 앞에서 쓰려면 '+link('write','새 글')+'을 선택하세요.')}`:
+      `<input id="title" aria-label="제목" placeholder="제목 (선택)" maxlength="60" value="${esc(old.title)}">`}
+      <textarea id="body" rows="6" placeholder="한 단어부터, 자유롭게 써 보세요." aria-label="본문" maxlength="10000" required></textarea>
+      <label class="row"><input type="checkbox" id="end" ${old.end?'checked':''}>여기서 완결</label>
+      <h2>미리보기</h2><div class="prose preview"></div>
+      <p class="meta">${portable?'체험판에서 쓴 글은 이 브라우저에만 저장돼요. 공개되거나 다른 기기와 동기화되지 않아요.':'게시하면 다른 사람이 글의 일부 또는 전체를 이어 쓸 수 있어요. 게시한 본문은 고정됩니다.'}</p>
+      <button class="primary wide">${portable?'이 기기에 저장':'게시하기'}</button>
+    </form>`
+}
+function bindEditor() {
+  const {base,prefix,points,key,s}=form, at=$('#at'), body=$('#body')
+  body.value=storage.read(key,{})?.body||''
+  function preview(e){
+    const index=Number(at?.value), cut=points[index]
+    if (s && (!e || e.target===at)) {
+      $('#cut').innerHTML='<mark>'+esc(base.slice(0,cut))+'</mark><span>'+esc(base.slice(cut))+'</span>'
+      const mark=$('#cut mark'),box=$('#cut')
+      const end=mark.getClientRects()[mark.getClientRects().length-1]
+      if(end && (end.bottom>box.getBoundingClientRect().bottom||end.top<box.getBoundingClientRect().top))
+        box.scrollTop+=end.bottom-box.getBoundingClientRect().top-box.clientHeight/2
+    }
+    $('.preview').innerHTML=esc(prefix+base.slice(0,cut))+'<b>'+esc(body.value||'…')+'</b>'
+    if(e) form.request=crypto.randomUUID()
+    storage.save(key,{body:body.value,at:index,title:$('#title')?.value,end:$('#end').checked,request:form.request})
+  }
+  if (s) $('#cut').onclick=e=>{
+    const caret=document.caretPositionFromPoint?.(e.clientX,e.clientY)
+    const range=document.caretRangeFromPoint?.(e.clientX,e.clientY)
+    const node=caret?.offsetNode||range?.startContainer
+    if (!node || !$('#cut').contains(node)) return
+    const pos=(caret?.offset??range.startOffset)+(node.parentElement.tagName==='SPAN'?points[+at.value]:0)
+    at.value=Math.max(0,points.findIndex(n=>n>=pos))
+    preview({target:at})
+  }
+  $('#write').oninput=preview
+  preview()
+}
+
+function render(){
+  const [page,x,y]=location.hash.slice(1).split('/')
+  const s=m.get(+x)
+  form=null
+  if (['read','fork','write'].includes(page) && (page!=='write'||x) && !s)
+    app.innerHTML=header('안내')+'<p class="empty">볼 수 없는 장면입니다.</p>'+link('home','발견으로','primary wide')
+  else if(page==='read'&&s) app.innerHTML=reader(s.id)
+  else if(page==='write'||page==='fork'){
+    const max=s && ends(s.body).includes(+y)?+y:s?.body.length
+    app.innerHTML=editor(s,max,page==='fork')
+    bindEditor()
+  } else if(page==='shelf') app.innerHTML=shelf()
+  else app.innerHTML=home()
+}
+function paint(){
+  peek=null
+  sheet.close()
+  $('#notice').textContent=''
+  render()
+  const state=history.state
+  window.scrollTo(0,state?.y||0)
+  const deep=location.hash.match(/^#read\/\d+\/fork\/(\d+)$/)
+  if(deep&&state?.y==null)app.querySelector('[id^="fork-'+deep[1]+'-"]')?.scrollIntoView({block:'center'})
+  if (state?.i>=0) app.querySelectorAll('a,button')[state.i]?.focus({preventScroll:true})
+}
+function go(hash,replace=false){
+  if(!replace) {
+    const i=[...app.querySelectorAll('a,button')].indexOf(document.activeElement)
+    history.replaceState({...history.state,y:scrollY,i},'')
+    history.pushState({back:true},'',hash)
+  }else history.replaceState({back:history.state?.back},'',hash)
+  paint()
+}
+async function boot(){
+  try{await api();paint()}
+  catch{app.innerHTML='<div class="empty">이야기를 불러오지 못했어요.<br>'+btn('retry','다시 시도','cta')+'</div>'}
+}
+async function run(task){
+  if(pending)return
+  pending=true
+  try{await task()}catch(e){toast(e instanceof TypeError?'연결을 확인하고 다시 시도해 주세요.':e.message)}
+  finally{pending=false}
+}
+async function act(action,id,pos) {
+  const s=m.get(id)
+  switch(action){
+    case 'retry':return boot()
+    case 'close':return sheet.close()
+    case 'back':if(peek)return restorePeek();return history.state?.back?history.back():go('#home',true)
+    case 'hot':case 'latest':latest=action==='latest';await api();return render()
+    case 'tab':shelfTab=id;await api();return render()
+    case 'authors':{
+      if(peek)restorePeek()
+      const section=$('#authors')
+      section.focus({preventScroll:true})
+      section.scrollIntoView()
+      return
+    }
+    case 'start':
+      window.scrollTo(0,0)
+      return $('.book-tools button').focus({preventScroll:true})
+    case 'routes':return routeList(id)
+    case 'point':return pointList(id,pos)
+    case 'left':case 'right':return flip(id,action==='left'?-1:1)
+    case 'cancelPeek':return restorePeek()
+    case 'keepPeek':return keepPeek()
+    case 'jump':return $('.choice')?.scrollIntoView({block:'center'})
+    case 'return':return history.back()
+    case 'writers':case 'hearts':case 'talk':return choosePiece(id,action)
+    case 'line':return lineMenu(id,pos)
+    case 'lineLike':{
+      const {s}=pages[id].pieces[pos]
+      await api({op:'like',id:s.id,on:!s.likes.some(v=>v.user===db.me.id)})
+      sheet.close();render()
+      return toast(s.name+'의 장면에 '+(m.get(s.id)?.likes.some(v=>v.user===db.me.id)?'좋아요를 남겼어요.':'좋아요를 취소했어요.'))
+    }
+    case 'bookLike':
+      await api({op:'bookLike',id,on:!s.bookLikes?.includes(db.me.id)})
+      return render()
+    case 'comments':return comments(id,pos)
+    case 'pathNote':return comments(id,pos,'path')
+    case 'like':
+      await api({op:'like',id,on:!s.likes.some(v=>v.user===db.me.id)})
+      return render()
+    case 'profile':return show('내 프로필',`<form id="profile" class="stack"><p class="meta">이 브라우저에서 사용하는 로컬 필명이에요.</p><input aria-label="필명" value="${esc(db.me.name)}" maxlength="14" required><button class="primary wide">저장</button></form>`)
+    case 'more':return show('장면 메뉴',link('read/'+id,'이 장면 읽기','pick')+(portable?'':btn('report:'+id,icon('flag')+'장면 신고','pick'))+
+      (s.user===db.me.id?'':btn('block:'+s.user,esc(s.name)+' 작가 차단','pick')))
+    case 'block':case 'unblock':
+      await api({op:'block',id,on:action==='block'})
+      sheet.close();render();return toast(action==='block'?'작가를 차단했어요. 서재에서 해제할 수 있어요.':'차단을 해제했어요.')
+    case 'report':
+      await api({op:'report',id});sheet.close();return toast('신고를 접수했어요.')
+    case 'share':{
+      if(portable&&s?.user===db.me.id)return toast('이 브라우저에서 쓴 글은 공유할 수 없어요.')
+      const url=new URL('#read/'+id,location.href).href
+      try{await navigator.clipboard.writeText(url);toast('경로 주소를 복사했어요.')}
+      catch{show('경로 주소',`<input aria-label="경로 주소" readonly value="${url}">`);sheet.querySelector('input').select()}
+      return
+    }
+    case 'search':
+      show('작품과 장면 찾기','<input id="query" placeholder="제목, 본문, 작가 검색" aria-label="검색어"><div id="results"></div>')
+      $('#query').oninput=()=>{
+        const q=$('#query').value.toLowerCase().trim()
+        $('#results').innerHTML=db.scenes.filter(s=>[s.name,s.title,s.body].join(' ').toLowerCase().includes(q)).map(s=>pick(s,title(s))).join('')||'<p class="empty">다른 검색어로 찾아보세요.</p>'
+      }
+      $('#query').focus();$('#query').oninput();return
+    case 'minus':case 'plus':
+      $('#at').value=Number($('#at').value)+(action==='plus'?1:-1)
+      $('#at').dispatchEvent(new Event('input',{bubbles:true}))
+  }
+}
+let gesture
+app.addEventListener('pointerdown',e=>{
+  const page=e.target.closest('.choice')
+  gesture=page&&e.isPrimary&&e.button===0&&!e.target.closest('button,a')?
+    {pointer:e.pointerId,index:+page.dataset.page,x:e.clientX,y:e.clientY}:null
+  if(gesture)page.setPointerCapture(e.pointerId)
+})
+app.addEventListener('pointercancel',()=>gesture=null)
+app.addEventListener('pointerup',e=>{
+  if(!gesture||gesture.pointer!==e.pointerId)return
+  const {x,y,index}=gesture
+  gesture=null
+  const dx=e.clientX-x
+  if(Math.abs(dx)>42&&Math.abs(dx)>1.6*Math.abs(e.clientY-y)){
+    run(()=>flip(index,dx<0?1:-1))
+  }else if(Math.abs(dx)<6&&Math.abs(e.clientY-y)<6){
+    const piece=document.elementFromPoint(e.clientX,e.clientY)?.closest('.passage')
+    if(piece&&!window.getSelection().toString())piece.click()
+  }
+})
+document.addEventListener('keydown',e=>{
+  if(sheet.open||!$('.reading')||e.altKey||e.ctrlKey||e.metaKey)return
+  if(e.key==='Escape'&&peek){restorePeek();return}
+  if(!['ArrowRight','ArrowLeft'].includes(e.key))return
+  const choice=e.target.closest('.choice')||[...app.querySelectorAll('.choice')].find(el=>{
+    const r=el.getBoundingClientRect()
+    return r.top<innerHeight-75&&r.bottom>60
+  })
+  if(choice){e.preventDefault();run(()=>flip(+choice.dataset.page,e.key==='ArrowRight'?1:-1))}
+})
+document.addEventListener('click',e=>{
+  if(e.target.closest('.passage')&&window.getSelection().toString())return
+  const a=e.target.closest('a[href^="#"]')
+  if(a && !e.ctrlKey && !e.metaKey){
+    e.preventDefault()
+    run(async()=>{await api();go(a.hash)})
+    return
+  }
+  const button=e.target.closest('[data-do]')
+  if(button){
+    const [action,id,pos]=button.dataset.do.split(':')
+    run(()=>act(action,+id,+pos))
+  }
+})
+document.addEventListener('submit',e=>{
+  e.preventDefault()
+  const f=e.target
+  run(async()=>{
+    if(f.id==='write'){
+      const {s,key,points,request}=form
+      const id=await api({op:'post',parent:s?.id,cut:points[$('#at')?.value],body:$('#body').value,
+        title:$('#title')?.value,end:$('#end').checked,key:request})
+      storage.save(key,null);go('#read/'+id,true);toast(portable?'이 브라우저에 저장했어요.':'새 장면을 게시했어요.')
+    }else if(f.id==='profile'){
+      await api({op:'name',name:f.querySelector('input').value});sheet.close();render()
+    }else if(f.id==='comment'){
+      const id=+f.dataset.id
+      const {kind,key}=f.dataset, pos=+f.dataset.pos
+      const body=f.querySelector('input').value
+      const draft=drafts.get(key)||{body,key:crypto.randomUUID()}
+      drafts.set(key,draft)
+      await api(db.readerVersion?{op:'note',id,pos,kind,body,key:draft.key}:{op:'comment',id,body})
+      drafts.delete(key)
+      render()
+      if(sheet.open&&f.isConnected)comments(id,pos,kind)
+    }
+  })
+})
+if(portable&&!location.hash)history.replaceState(null,'','#read/2')
+history.scrollRestoration='manual'
+// On same-document navigation WebKit can restore the previous scroll offset
+// after popstate. Let it finish before painting the locally available route.
+window.addEventListener('popstate',()=>portable?setTimeout(boot,0):boot())
+window.addEventListener('focus',async()=>{
+  if(!db || form || sheet.open || pending)return
+  run(async()=>{const last=JSON.stringify(db.scenes);await api();if(!form&&!sheet.open&&last!==JSON.stringify(db.scenes))render()})
+})
+boot()
