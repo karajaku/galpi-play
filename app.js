@@ -1,5 +1,5 @@
-import {model, ends, readingCards, continuation} from './model.js?v=wr2'
-import {icon,logo,avatar} from './icons.js?v=wr2'
+import {model, ends, readingCards, continuation} from './model.js?v=ax1'
+import {icon,logo,avatar} from './icons.js?v=ax1'
 
 const portable=document.documentElement.hasAttribute('data-portable')
 const storagePrefix=portable?'galpi:v1:':''
@@ -36,7 +36,7 @@ function show(title,html) {
 function setData(data){db=data;m=model(db.scenes)}
 async function api(body) {
   if(portable){
-    const {browserState}=await import('./portable.js?v=wr2')
+    const {browserState}=await import('./portable.js?v=ax1')
     const data=browserState(body)
     setData(data)
     return data.result
@@ -424,6 +424,8 @@ function render(){
     const opened=app.querySelector('#authors[open]')&&app.dataset.route===location.hash
     app.dataset.route=location.hash
     app.innerHTML=reader(s.id)
+    for(const leaf of app.querySelectorAll('.choice'))
+      leaf.addEventListener('touchmove',guardSwipe,{passive:false})
     // A preview hides the rest of the story. Keep enough scroll range for
     // its card to land at the same height as the one being dragged.
     if(peek)app.style.minHeight=(peek.y+innerHeight)+'px'
@@ -598,6 +600,25 @@ function cancelDrag(){
   gesture=null
   if(g?.other)settle(g,false)
 }
+function horizontalDrag(g,point){
+  if(g.horizontal)return true
+  const x=Math.abs(point.clientX-g.x),y=Math.abs(point.clientY-g.y)
+  if(Math.max(x,y)<8)return false
+  skipClick=true
+  if(g.touch?x<=y:x<y*1.25){
+    // Leave near-diagonal touch starts undecided until the direction is clear.
+    if(!g.touch||y>=x*1.25)gesture=null
+    return false
+  }
+  g.horizontal=true
+  return true
+}
+function guardSwipe(e){
+  // Pointer capture alone cannot stop native scrolling from cancelling a drag.
+  const g=gesture
+  if(!g?.touch||g.leaf!==e.currentTarget||e.touches.length!==1||!e.cancelable)return
+  if(horizontalDrag(g,e.touches[0]))e.preventDefault()
+}
 app.addEventListener('pointerdown',e=>{
   if(!e.isPrimary){cancelDrag();return}
   skipClick=false
@@ -607,17 +628,14 @@ app.addEventListener('pointerdown',e=>{
   const index=+leaf.dataset.page
   if(peek&&!atFork(pages[index],peek))return
   const gap=parseFloat(getComputedStyle(leaf).getPropertyValue('--gap'))
-  gesture={pointer:e.pointerId,index,leaf,width:leaf.getBoundingClientRect().width+gap,
+  gesture={pointer:e.pointerId,touch:e.pointerType==='touch',index,leaf,width:leaf.getBoundingClientRect().width+gap,
     x:e.clientX,y:e.clientY,dx:0,lastX:e.clientX,lastTime:e.timeStamp,speed:0}
 })
 app.addEventListener('pointermove',e=>{
   const g=gesture
   if(!g||g.pointer!==e.pointerId)return
-  const dx=e.clientX-g.x,dy=e.clientY-g.y
   if(!g.other){
-    if(Math.max(Math.abs(dx),Math.abs(dy))<8)return
-    skipClick=true
-    if(Math.abs(dx)<Math.abs(dy)*1.25){gesture=null;return}
+    if(!horizontalDrag(g,e))return
     g.leaf.setPointerCapture(e.pointerId)
   }
   const dt=e.timeStamp-g.lastTime
@@ -626,7 +644,7 @@ app.addEventListener('pointermove',e=>{
     g.lastTime=e.timeStamp
     g.lastX=e.clientX
   }
-  drawDrag(g,dx)
+  drawDrag(g,e.clientX-g.x)
 })
 app.addEventListener('pointerup',e=>{
   const g=gesture
