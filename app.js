@@ -1,5 +1,5 @@
-import {model, ends, readingCards, continuation} from './model.js?v=ip2'
-import {icon,logo,avatar} from './icons.js?v=ip2'
+import {model, ends, readingCards, continuation} from './model.js?v=fd2'
+import {icon,logo,avatar} from './icons.js?v=fd2'
 
 const portable=document.documentElement.hasAttribute('data-portable')
 const storagePrefix=portable?'galpi:v1:':''
@@ -36,7 +36,7 @@ function show(title,html) {
 function setData(data){db=data;m=model(db.scenes)}
 async function api(body) {
   if(portable){
-    const {browserState}=await import('./portable.js?v=ip2')
+    const {browserState}=await import('./portable.js?v=fd2')
     const data=browserState(body)
     setData(data)
     return data.result
@@ -123,24 +123,26 @@ function spread(page,index,preview=peek,incoming=false){
   const {fork,pieces}=page
   const alt=preview&&atFork(page,preview)
   const open=!incoming&&expanded===index
-  let nav=''
+  let nav='',position=''
   if(fork){
     const {keys,active}=fork
     const at=keys.indexOf(alt?preview.key:active)
-    const marks=keys.length<=8?keys.map((key,i)=>`<i class="${at===i?'here':''}"></i>`).join(''):''
-    nav=`<div class="crossing">
-      ${btn('left:'+index,icon('back'),'turn','이전 전개')}
-      <div><b>${icon('branch',15)} ${alt?'전개 미리보기':'다른 전개'} <span>${at+1} / ${keys.length}</span></b>
-      <div class="markers">${marks}</div></div>
+    position=(at+1)+' / '+keys.length
+    const marks=keys.length<=8
+      ?keys.map((_,i)=>`<i class="${at===i?'here':''}"></i>`).join('')
+      :`<span class="range"><i class="here" style="left:${at/(keys.length-1)*90}%"></i></span>`
+    nav=`<div class="markers" role="group" aria-label="다른 전개 ${position}">
+      ${marks}
+      ${btn('left:'+index,icon('back'),'turn prev','이전 전개')}
       ${btn('right:'+index,icon('back'),'turn next','다음 전개')}</div>`
   }
   const body=pieces.map((p,i)=>`<span class="passage">${i===0?esc(p.text).replace(/^\s*\n/,v=>'<span class="line-breaks">'+v+'</span>'):esc(p.text)}</span>`).join('')
   const leaf=`<section class="leaf${fork?' choice':''}${alt?' peeking':''}${incoming?' incoming':''}" data-page="${index}" ${incoming?'inert aria-hidden="true"':fork?'id="'+anchorId(fork)+'" tabindex="-1"':''}>
     ${nav}<div class="prose" tabindex="0" role="button" aria-expanded="${open}" aria-description="작가와 반응 보기 또는 접기">${body}</div>
     ${pieces.length?(open?reactionBar(page,index):''):'<p class="hint">여기까지 읽었어요. 옆으로 넘겨 다음 이야기를 보세요.</p>'}
-    ${alt?`<div class="decision">${btn('cancelPeek','비교 닫기','secondary') }${btn('keepPeek','이 전개로 계속 읽기','primary')}</div>`:''}
+    ${alt?`<div class="preview-position" role="status">다른 전개 ${position}</div><div class="decision">${btn('cancelPeek','비교 닫기','secondary') }${btn('keepPeek','이 전개로 계속 읽기','primary')}</div>`:''}
   </section>`
-  return fork&&!incoming?'<div class="carousel">'+leaf+'</div>':leaf
+  return fork&&!incoming?'<div class="carousel"><div class="track">'+leaf+'</div></div>':leaf
 }
 function toggleCredit(leaf){
   const index=+leaf.dataset.page
@@ -255,8 +257,7 @@ function reader(id) {
       <div>${id===best.id?label:tail.end?'다른 결말':'이야기'}</div>
       <h1>${title(root)}</h1>
     </div>
-    ${long?`<div class="book-tools">${btn('authors',icon('book',17)+'장면별 작가','secondary')}${alternatives}</div>`:''}
-    ${count?'<div class="guide">'+icon('branch',16)+'좌우로 넘기기 · 탭하여 반응 보기'+(long?btn('jump','갈림길로 ↓','cta'):'')+'</div>':''}
+    ${long?`<div class="book-tools">${btn('authors',icon('book',17)+'장면별 작가','secondary')}${alternatives}${count?btn('jump','갈림길로 ↓','cta'):''}</div>`:''}
     ${content}
     ${peek?'':`${ending(parts,tail)}
       ${follow.length===1?link('read/'+continuation(m,{id},follow[0].id),(tail.end?'후일담 읽기':'다음 장면 읽기')+icon('arrow',16),'secondary wide'):''}
@@ -539,12 +540,13 @@ function cancelDrag(){
 app.addEventListener('pointerdown',e=>{
   if(!e.isPrimary){cancelDrag();return}
   skipClick=false
-  if(settling||pending||e.button!==0||e.target.closest('button,a'))return
+  if(settling||pending||e.button!==0||e.target.closest('button:not(.turn),a'))return
   const leaf=e.target.closest('.choice')
   if(!leaf)return
   const index=+leaf.dataset.page
   if(peek&&!atFork(pages[index],peek))return
-  gesture={pointer:e.pointerId,index,leaf,width:leaf.offsetWidth+14,
+  const gap=parseFloat(getComputedStyle(leaf).getPropertyValue('--gap'))
+  gesture={pointer:e.pointerId,index,leaf,width:leaf.getBoundingClientRect().width+gap,
     x:e.clientX,y:e.clientY,dx:0,lastX:e.clientX,lastTime:e.timeStamp,speed:0}
 })
 app.addEventListener('pointermove',e=>{
@@ -600,6 +602,8 @@ document.addEventListener('click',e=>{
   if(settling||skipClick&&e.detail){skipClick=false;e.preventDefault();return}
   const leaf=e.target.closest('.leaf')
   if(leaf&&!e.target.closest('button,a,.reactions,.decision')){
+    if(leaf.classList.contains('choice')&&e.clientX>leaf.getBoundingClientRect().right)
+      return run(()=>flip(+leaf.dataset.page,1))
     if(!window.getSelection().toString())toggleCredit(leaf)
     return
   }

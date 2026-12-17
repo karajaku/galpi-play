@@ -91,18 +91,21 @@ input[type=checkbox]{accent-color:var(--accent);height:19px;width:19px}
 @media(max-width:375px){.hero{min-height:216px;padding:17px;background-position:60% center}.hero h1{font-size:25px}.hero p{font-size:14px}.actions{font-size:13px;gap:10px}.row{gap:6px}.primary,.secondary{font-size:14px;padding:11px}.cta{padding:0 10px}}
 
 /* Reading pages keep the exact text ranges of the selected route. */
-.book-view{padding:14px clamp(10px,3.6vw,18px) 22px;background:linear-gradient(#f5f4fc 0%,#fcfbff 530px,#fff 830px)}
+.book-view{--gutter:clamp(10px,3.6vw,18px);padding:14px var(--gutter) 22px;background:linear-gradient(#f5f4fc 0%,#fcfbff 530px,#fff 830px)}
 .book-view>*+*{margin-top:14px}
 .book-title{border-radius:19px;background:linear-gradient(115deg,#252551,#54448c);color:#fff;padding:20px 22px;isolation:isolate}
 .book-title.moon{background:linear-gradient(90deg,#0e103e99,transparent),url('./night.svg') center 43%/cover}
 .book-title>div,.eyebrow{font-size:12px;font-weight:700;letter-spacing:.025em;color:#ffe7b9}
 .book-title h1{font:700 26px/1.45 var(--serif);margin-top:6px;letter-spacing:-.065em;text-shadow:0 1px 6px #18104466}
-.guide{font-size:13px;color:#625993;font-weight:600;display:flex;align-items:center;gap:6px;justify-content:center;margin:14px auto 11px}
-.guide .cta{margin-left:auto}
+.book-tools .cta{padding:0 6px}
 .book-view .reading{padding:0;margin-top:10px}
 .leaf{background:white;border-radius:19px;border:1px solid #e9e7f1;box-shadow:0 3px 13px #27235306;padding:0 clamp(14px,4.8vw,22px);scroll-margin-top:84px}
 .reading>*+*{margin-top:14px}
-.carousel{position:relative;overflow:hidden;overflow:clip;isolation:isolate;border-radius:19px}
+/* Only the carousel extends into the gutter. Keep the prose aligned
+   with ordinary cards and leave space above for the border controls. */
+.reading .carousel{--gap:7px;overflow:hidden;overflow:clip;isolation:isolate;margin:2px calc(-1 * var(--gutter)) 0 0;padding:12px var(--gutter) 0 0}
+.track,.choice{position:relative}
+.choice:only-child::after{content:"";position:absolute;left:calc(100% + 1px + var(--gap));top:-1px;bottom:-1px;width:44px;border-radius:19px;border:1px solid #d2ceea;background:linear-gradient(90deg,#eae5ff,white 23px);cursor:pointer}
 .carousel .incoming{position:absolute;inset:0 0 auto;pointer-events:none;margin:0}
 .carousel .choice{user-select:none;-webkit-user-select:none}
 .leaf .prose{cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -119,17 +122,23 @@ summary{cursor:pointer;font-weight:600;padding:12px 0;font-size:14px;color:#6356
 @media(hover:hover){.passage:hover{background:#f1edff}}
 .choice{touch-action:pan-y pinch-zoom;outline-offset:1px;border-color:#dcd7f6}
 .choice:focus-visible{outline:2px solid #b0a5ff;outline-offset:-2px}
-.crossing,.decision,.crossing b,.markers{display:flex;align-items:center}
-.crossing{justify-content:space-between;color:var(--accent);padding:9px 0;border-bottom:1px solid var(--line)}
-.crossing b{font-size:14px;gap:6px}
-.crossing b span{font-size:12px;letter-spacing:0;color:#7b739c}
-.turn{background:var(--soft);border-radius:50%;width:40px;height:40px}
+.choice .prose{padding-top:24px}
+.markers{position:absolute;top:-3px;left:50%;transform:translateX(-50%);display:flex;justify-content:center;gap:5px;width:min(74%,216px);height:4px}
+.markers i{background:#d2cfe5;border-radius:3px;width:21px}
+.markers .here{background:#7967ce}
+.markers .range{width:100%;position:relative;background:#d2cfe5;border-radius:3px}
+.range .here{position:absolute;width:10%;height:100%}
+.turn{position:absolute;top:-10px;width:44px;height:44px;border-radius:14px;color:var(--accent);touch-action:pan-y pinch-zoom}
+.prev{right:50%}
+.next{left:50%}
+.turn svg{opacity:0;width:16px}
 .next svg{transform:rotate(180deg)}
-.markers{gap:5px;justify-content:center;margin-top:5px}
-.markers i{background:#ded9f4;border-radius:5px;width:6px;height:6px}
-.markers .here{width:15px;background:var(--accent)}
+.turn:focus-visible{outline-offset:-3px;background:var(--soft)}
+.turn:focus-visible svg{opacity:1}
+@media(hover:hover){.turn:hover svg{opacity:1}}
+.preview-position{font-size:13px;text-align:center;color:var(--accent);margin-bottom:9px}
 .peeking{border-color:#9c8eeb;box-shadow:0 4px 25px #5a47bd14}
-.decision{padding:2px 0 16px;gap:8px}
+.decision{display:flex;align-items:center;padding:2px 0 16px;gap:8px}
 .decision button{font-size:14px;padding:10px 6px}
 .reactions{border-top:1px solid #efedf5;padding:5px 0}
 .reactions button{min-height:44px;flex-shrink:0;color:#69677c;font-size:14px;gap:5px}
@@ -150,7 +159,7 @@ summary{cursor:pointer;font-weight:600;padding:12px 0;font-size:14px;color:#6356
 .note-tabs{margin:4px 0}
 .note-tabs button{font-size:15px;min-height:43px}
 .comment small{display:block;color:var(--muted);padding:3px 0}
-@media(max-width:355px){.crossing b,.decision button{font-size:12px}.turn{width:36px;height:36px}.credit{gap:8px}.reactions button{font-size:13px}.guide{font-size:12px}}
+@media(max-width:355px){.decision button,.book-tools .secondary,.book-tools .cta{font-size:12px}.credit{gap:8px}.reactions button{font-size:13px}}
 
 .line-breaks{font-size:0;line-height:0;white-space:normal}
 .leaf .prose{font-family:"Nanum Myeongjo","AppleMyungjo","Malgun Gothic",serif;letter-spacing:-.035em;line-height:1.85}
