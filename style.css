@@ -84,9 +84,6 @@ input[type=checkbox]{accent-color:var(--accent);height:19px;width:19px}
 .cut{padding:14px;background:#f6f5fb;border-radius:12px;max-height:30dvh;overflow:auto;font:17px/1.85 var(--serif);white-space:pre-wrap;cursor:text}
 .cut mark{background:#ded8ff;color:#292356;border-right:2px solid var(--accent)}
 .cut span{color:#858396}
-.preview{border-left:3px solid #c6bdf3;padding-left:13px}
-.preview b{color:var(--accent);font-weight:normal}
-.preview.joined{max-height:26dvh;overflow:auto;overflow-anchor:none}
 .comment{padding:13px 0;border-bottom:1px solid var(--line);white-space:pre-wrap}
 .comment strong{display:block;font-size:13px;color:var(--accent)}
 @media(max-width:375px){.hero{min-height:216px;padding:17px;background-position:60% center}.hero h1{font-size:25px}.hero p{font-size:14px}.actions{font-size:13px;gap:10px}.row{gap:6px}.primary,.secondary{font-size:14px;padding:11px}.cta{padding:0 10px}}
@@ -171,3 +168,64 @@ summary{cursor:pointer;font-weight:600;padding:12px 0;font-size:14px;color:#6356
 .book-view>.row{flex-wrap:wrap}
 .book-view .unit .actions{gap:8px}
 .book-view .unit .actions .cta{padding-inline:9px}
+
+/* Keep the reading bar at its original height. */
+.nav .compose{background:var(--accent);color:white;font-weight:700;font-size:16px;gap:7px;width:min(136px,40vw);height:48px;border-radius:17px;box-shadow:0 4px 12px #53399038}
+.compose-option{display:flex;width:100%;padding:14px;margin-top:10px;gap:12px;text-align:left;border-radius:16px;background:#f8f8fb;font-size:16px;font-weight:700}
+.compose-option span{flex:1}
+.compose-option small,.write-tip small{display:block;font-size:13px;font-weight:400;color:#68667b;margin-top:2px}
+button.compose-option{background:var(--soft);color:var(--accent)}
+.write-tip{position:fixed;bottom:calc(76px + env(safe-area-inset-bottom));left:0;right:0;margin:auto;width:min(448px,94%);z-index:3;padding:12px 10px 12px 18px;border:1px solid #d8d1fb;background:#f5f3ff;border-radius:17px;box-shadow:0 3px 16px #24155615;display:flex;justify-content:space-between;align-items:center;color:#493598;font-weight:700}
+
+/* The draft and its cursor live in a native mobile textarea. Only the text
+   scrolls, keeping the inherited passage and the review action in view. */
+body:has(#write){overflow:hidden}
+#app:has(#write){padding:0;min-height:0}
+#write{position:fixed;inset:0 0 auto;margin:auto;width:min(100%,480px);height:100dvh;background:white;overflow:hidden;padding-top:env(safe-area-inset-top)}
+#write [hidden]{display:none}
+.pane{height:100%;display:flex;flex-direction:column;min-height:0;padding-bottom:env(safe-area-inset-bottom)}
+.pane header{flex:none;display:grid;grid-template-columns:92px minmax(0,1fr) 92px;padding:0 12px;height:60px;border-bottom:1px solid var(--line);text-align:center;font-size:16px}
+.pane header strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pane header button{min-height:44px;justify-self:start}
+.pane header .review-btn{justify-self:end;padding-inline:12px;color:var(--accent);border-radius:14px;font-weight:700;font-size:15px;background:var(--soft)}
+.resume{gap:2px;color:var(--accent);font-size:14px;font-weight:700}
+.paper{display:flex;flex-direction:column;min-height:0;flex:1;padding:0 var(--pad)}
+.source-heading,.source-heading span,.writer-tools{display:flex;align-items:center}
+.source-heading{justify-content:space-between;font-weight:600;font-size:13px;color:#716889;margin:10px 0 4px}
+.source-heading span{gap:5px}
+.adjust-btn{font-weight:600;min-height:44px;color:var(--accent)}
+.paper .tail,#write #body,.paper .measure,.review .preview{font:18px/1.85 "Nanum Myeongjo","AppleMyungjo","Malgun Gothic",serif;letter-spacing:-.035em;white-space:pre-wrap;overflow-wrap:anywhere}
+.tail{max-height:5.55em;flex:none;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;color:#797488}
+.tail span{flex:none}
+.paper .measure{position:fixed;top:0;left:0;visibility:hidden;pointer-events:none}
+#write #body{display:block;flex:1;min-height:0;resize:none;border-radius:0;padding:0 0 20px;margin:18px 0 0;border:0;outline:none;caret-color:var(--accent);color:#25233b;scroll-padding-block:12px}
+#write #body::placeholder{color:#918ca6}
+#write #title{border:0;border-bottom:1px solid var(--line);border-radius:0;font-size:22px;padding:21px 0 15px;font-weight:700}
+.writer-tools{flex:none;gap:10px;min-height:48px;border-top:1px solid var(--line);padding:0 var(--pad);font-size:13px;color:var(--muted)}
+.writer-tools .saved{flex:1}
+.hide-keys{min-height:44px;font-weight:bold;color:var(--accent);display:none}
+.draft:focus-within .hide-keys{display:inline-flex}
+.adjust,.review{gap:12px}
+.adjust>:not(header){margin-inline:var(--pad)}
+.adjust>p{font-size:14px;color:var(--muted)}
+.adjust .cut{flex:1;max-height:none;min-height:0}
+.adjust .secondary{flex:none;width:auto;margin-bottom:10px}
+.review article{flex:1;overflow:auto;padding:6px var(--pad) 22px;outline-offset:-4px}
+.review h2:not(:empty){margin-bottom:18px;font-size:20px}
+.review .preview{padding:0;border:0}
+.review .preview b{font-weight:normal;color:var(--accent)}
+.review footer{flex:none;padding:0 var(--pad) 10px;border-top:1px solid var(--line)}
+.review label{min-height:42px}
+.review footer .meta{font-size:13px;margin:0 0 10px}
+.compact .pane{padding-bottom:0}
+.compact .pane header{height:50px}
+.compact .source-heading{margin:0}
+.compact .tail{max-height:3.7em}
+#write.compact #body{margin-top:12px}
+.compact .writer-tools{min-height:44px}
+.short .tail{max-height:1.85em}
+.short .writer-tools{display:none}
+.short .adjust,.short .review{gap:4px}
+.short .adjust>p{display:none}
+.short .review footer .meta{font-size:12px;margin-bottom:4px}
+@media(max-width:355px){.pane header{grid-template-columns:82px minmax(0,1fr) 82px;padding:0 5px;font-size:14px}.pane header .review-btn{font-size:14px;padding:0 9px}.compose-option{gap:8px;padding:12px 9px;font-size:15px}.compose-option small{font-size:12px}}

@@ -1,5 +1,5 @@
-import {model, ends, readingCards, continuation} from './model.js?v=gh1'
-import {icon,logo,avatar} from './icons.js?v=gh1'
+import {model, ends, readingCards, continuation} from './model.js?v=ed2'
+import {icon,logo,avatar} from './icons.js?v=ed2'
 
 const portable=document.documentElement.hasAttribute('data-portable')
 const storagePrefix=portable?'galpi:v1:':''
@@ -15,7 +15,7 @@ const tag = t=>`<span class="chip">${t}</span>`
 let db, m, latest=false, shelfTab=0, form, timer, pending=false
 const storage = {
   read(key,def){try{return JSON.parse(localStorage.getItem(storagePrefix+db.me.id+':'+key))??def}catch{return def}},
-  save(key,v){try{localStorage.setItem(storagePrefix+db.me.id+':'+key,JSON.stringify(v))}catch{toast('이 기기에서 저장할 수 없어요.')}}
+  save(key,v){try{localStorage.setItem(storagePrefix+db.me.id+':'+key,JSON.stringify(v));return true}catch{toast('이 기기에서 저장할 수 없어요.');return false}}
 }
 function toast(msg) {
   if (sheet.open) { $('#sheet .error').textContent=msg;return }
@@ -36,7 +36,7 @@ function show(title,html) {
 function setData(data){db=data;m=model(db.scenes)}
 async function api(body) {
   if(portable){
-    const {browserState}=await import('./portable.js?v=gh1')
+    const {browserState}=await import('./portable.js?v=ed2')
     const data=browserState(body)
     setData(data)
     return data.result
@@ -52,7 +52,16 @@ function header(text,action=''){
   return `<header class="inner">${square('back','back','뒤로')}<strong>${text}</strong>${action||'<span style="width:38px"></span>'}</header>`
 }
 function nav(page='home'){
-  return `<nav class="nav">${link('home',icon('home',23)+'발견',page==='home'?'active':'')}<a class="new" href="#write" aria-label="새 글">${icon('plus',26)}</a>${link('shelf',icon('shelf',23)+'내 서재',page==='shelf'?'active':'')}</nav>`
+  const write=page==='read'?btn('compose',icon('write',19)+'나도 쓰기','compose')
+    :'<a class="new" href="#write" aria-label="새 글">'+icon('plus',26)+'</a>'
+  return `<nav class="nav">${link('home',icon('home',23)+'발견',page==='home'?'active':'')}${write}${link('shelf',icon('shelf',23)+'내 서재',page==='shelf'?'active':'')}</nav>`
+}
+async function composeMenu(){
+  const selected=$('.reading .write-here')
+  if(selected){await api();return writeFromSentence(selected.hash)}
+  show('나도 쓰기',
+    btn('chooseSentence',icon('branch',23)+'<span>읽던 이야기에서 다르게 쓰기<small>원하는 문장 뒤에 내 이야기를 이어 가요.</small></span>'+icon('arrow',17),'compose-option')+
+    link('write',icon('write',22)+'<span>새 이야기 시작하기<small>빈 페이지에서 첫 문장을 써요.</small></span>'+icon('arrow',17),'compose-option'))
 }
 function author(s){
   return `<div class="bar meta"><div class="row">${avatar(s.user)}<div><div class="row"><strong>${esc(s.name)}</strong>· ${time(s.time)}</div><small>${title(s)}</small></div></div>${square('more:'+s.id,'more','장면 메뉴')}</div>`
@@ -173,6 +182,7 @@ function spread(page,index,preview=peek,incoming=false){
 }
 function toggleCredit(leaf,sentence){
   const index=+leaf.dataset.page
+  if(sentence)$('.write-tip')?.remove()
   const close=expanded?.index===index&&(!sentence||sentence.getAttribute('aria-pressed')==='true')
   const before=leaf.getBoundingClientRect().top
   $('.reading .reactions')?.remove()
@@ -307,7 +317,7 @@ function reader(id) {
         ${branchLinks(s,cut)}<div class="bar">${link('fork/'+s.id+'/'+cut,icon('branch',16)+'여기서 다르게 쓰기','cta')}
           ${s.id!==id?link('read/'+s.id,'원문 보기','meta'):''}</div>
         ${actions(s,cut)}</section>`).join('')}</details>`}
-    </section>`+nav()
+    </section>`+nav('read')
 }
 function routeList(id){
   const routes=m.routes(m.path(id)[0].s.id)
@@ -364,53 +374,159 @@ function editor(s,max,fork,selected) {
   const writing=points.includes(selected)
   const start=writing?selected:fork&&sentence&&sentence<max&&points.includes(sentence)?sentence:max
   const prefix=s ? m.path(s.id).slice(0,-1).map(part=>part.text).join('') : ''
-  form={key,s,base,prefix,points,request:old.request||crypto.randomUUID()}
-  return header(writing?'여기서 다르게 쓰기':s?'다음 장면 쓰기':'새 글')+
-    `<form id="write" class="pad stack">
-      ${s?`<h2>${title(s)}</h2>${writing?'<p class="meta">'+esc(s.name)+'의 글에서 새 전개를 시작해요. 원문은 그대로 남아요.</p>':''}<div class="bar"><strong>여기까지 이어받기</strong>${small('본문에서 위치 선택')}</div>
+  form={key,s,base,prefix,points,mode:'draft',request:old.request||crypto.randomUUID()}
+  const subject=s?title(s):'새 이야기'
+  const left=btn('draft',icon('back',21)+'계속 쓰기','resume')
+  return `<form id="write">
+    <section class="draft pane">
+      ${header(subject,btn('review','읽어보기','review-btn'))}
+      <div class="paper">
+        ${s?`<div class="source-heading"><span>${icon('branch',16)}${esc(s.name)}의 원문</span>
+          ${btn('adjust','위치 조정'+icon('arrow',15),'adjust-btn')}</div>
+          <div class="tail prose" aria-label="이어받은 원문 끝"><span></span></div>`
+          :`<input id="title" aria-label="제목" placeholder="제목 (선택)" maxlength="60" value="${esc(old.title)}" enterkeyhint="next">`}
+        <textarea id="body" aria-label="본문" maxlength="10000" required placeholder="${s?'이어서 내 이야기를 써 보세요.':'어떤 이야기로 시작할까요?'}"></textarea>
+      </div>
+      <footer class="writer-tools"><span class="saved"></span><span class="length"></span>
+        ${btn('hideKeys','키보드 내리기','hide-keys')}
+      </footer>
+    </section>
+    ${s?`<section class="adjust pane" hidden>
+      <header>${left}<strong>이어받을 위치</strong></header>
+      <p>남길 원문의 마지막 글자를 누르세요.</p>
       <div id="cut" class="cut"></div>
       <div class="row">${square('minus','back','한 글자 앞으로')}<input type="range" aria-label="이어받을 위치" id="at" min="0" max="${points.length-1}" value="${old.at??points.indexOf(start)}">${square('plus','arrow','한 글자 뒤로')}</div>
-      ${small('첫 글자 앞에서 쓰려면 '+link('write','새 글')+'을 선택하세요.')}`:
-      `<input id="title" aria-label="제목" placeholder="제목 (선택)" maxlength="60" value="${esc(old.title)}">`}
-      <textarea id="body" rows="6" placeholder="한 단어부터, 자유롭게 써 보세요." aria-label="본문" maxlength="10000" required></textarea>
-      <label class="row"><input type="checkbox" id="end" ${old.end?'checked':''}>여기서 완결</label>
-      <h2>미리보기</h2><div class="prose preview${writing?' joined':''}"${writing?' tabindex="0" role="region" aria-label="앞부분과 새 전개 미리보기"':''}></div>
-      <p class="meta">${portable?'체험판에서 쓴 글은 이 브라우저에만 저장돼요. 공개되거나 다른 기기와 동기화되지 않아요.':'게시하면 다른 사람이 글의 일부 또는 전체를 이어 쓸 수 있어요. 게시한 본문은 고정됩니다.'}</p>
-      <button class="primary wide">${portable?'이 기기에 저장':'게시하기'}</button>
-    </form>`
+      ${small('첫 글자 앞에서 쓰려면 '+link('write','새 글')+'을 선택하세요.')}
+      ${btn('draft','여기까지 이어받기','secondary wide')}
+    </section>`:''}
+    <section class="review pane" hidden>
+      <header>${left}<strong>읽어보기</strong></header>
+      <article tabindex="0"><h2>${s?subject:''}</h2><div class="prose preview"></div></article>
+      <footer><label class="row"><input type="checkbox" id="end" ${old.end?'checked':''}>여기서 완결</label>
+      <p class="meta">${portable?'이 브라우저에만 저장돼요. 다른 사람에게 공개되지 않아요.':'게시한 글은 고정되며 다른 사람이 이어 쓸 수 있어요.'}</p>
+      <button type="submit" class="primary wide">${portable?'이 기기에 저장':'게시하기'}</button></footer>
+    </section>
+  </form>`
 }
+
+// Safari can move the visual viewport without resizing the layout viewport.
+function revealCaret(body){
+  if(!body.clientHeight||body.scrollHeight<=body.clientHeight)return
+  // Measure wrapping outside the native control. Don't change the selection
+  // or rewrite the textarea while an IME is composing Korean characters.
+  const mirror=document.createElement('div')
+  mirror.className='measure'
+  mirror.style.width=body.clientWidth+'px'
+  mirror.textContent=body.value+'\u200b'
+  body.after(mirror)
+  const index=body.selectionDirection==='backward'?body.selectionStart:body.selectionEnd
+  const range=document.createRange()
+  range.setStart(mirror.firstChild,index)
+  range.collapse(true)
+  const line=parseFloat(getComputedStyle(body).lineHeight)
+  const top=range.getBoundingClientRect().top-mirror.getBoundingClientRect().top
+  mirror.remove()
+  if(top<body.scrollTop)body.scrollTop=Math.max(0,top-line*.5)
+  else if(top+line>body.scrollTop+body.clientHeight)
+    body.scrollTop=top+line*1.3-body.clientHeight
+}
+function fitEditor(){
+  const editor=$('#write')
+  if(!editor)return
+  const view=window.visualViewport
+  const height=view?.height||innerHeight
+  editor.style.height=height+'px'
+  editor.style.top=(view?.offsetTop||0)+'px'
+  editor.classList.toggle('compact',height<545)
+  editor.classList.toggle('short',height<360)
+  const body=$('#body')
+  if(body===document.activeElement)revealCaret(body)
+}
+window.visualViewport?.addEventListener('resize',fitEditor)
+window.visualViewport?.addEventListener('scroll',fitEditor)
+window.addEventListener('resize',fitEditor)
+
 function bindEditor() {
   const {base,prefix,points,key,s}=form, at=$('#at'), body=$('#body')
+  const editor=$('#write'), review=$('.review article')
+  const original=()=>s?prefix+base.slice(0,points[+at.value]):''
   body.value=storage.read(key,{})?.body||''
-  function preview(e){
-    const index=Number(at?.value), cut=points[index]
-    if (s && (!e || e.target===at)) {
-      $('#cut').innerHTML='<mark>'+esc(base.slice(0,cut))+'</mark><span>'+esc(base.slice(cut))+'</span>'
-      const mark=$('#cut mark'),box=$('#cut')
-      const end=mark.getClientRects()[mark.getClientRects().length-1]
-      if(end && (end.bottom>box.getBoundingClientRect().bottom||end.top<box.getBoundingClientRect().top))
-        box.scrollTop+=end.bottom-box.getBoundingClientRect().top-box.clientHeight/2
-    }
-    const box=$('.preview')
-    box.innerHTML=esc(prefix+base.slice(0,cut))+'<b>'+esc(body.value||'…')+'</b>'
-    if(box.classList.contains('joined')&&(!e||e.target===at||e.target===body)){
-      const start=box.querySelector('b').getClientRects()[0]
-      if(start)box.scrollTop+=start.top-box.getBoundingClientRect().top-box.clientHeight*.45
-    }
-    if(e) form.request=crypto.randomUUID()
-    storage.save(key,{body:body.value,at:index,title:$('#title')?.value,end:$('#end').checked,request:form.request})
+  let selection
+  function displayCut(){
+    const cut=points[+at.value]
+    $('.tail span').textContent=original().trimEnd().slice(-500)
+    const box=$('#cut')
+    box.innerHTML='<mark>'+esc(base.slice(0,cut))+'</mark><span>'+esc(base.slice(cut))+'</span>'
+    const end=box.querySelector('mark').getClientRects()
+    const last=end[end.length-1], bounds=box.getBoundingClientRect()
+    if(last&&(last.bottom>bounds.bottom||last.top<bounds.top))
+      box.scrollTop+=last.bottom-bounds.top-box.clientHeight/2
   }
-  if (s) $('#cut').onclick=e=>{
+  function update(e){
+    if(s&&(!e||e.target===at))displayCut()
+    const count=Array.from(body.value).length
+    $('.length').textContent=count.toLocaleString('ko')+'자'
+    if(e){
+      form.request=crypto.randomUUID()
+      const saved=storage.save(key,{body:body.value,at:at?+at.value:null,title:$('#title')?.value,end:$('#end').checked,request:form.request})
+      $('.saved').textContent=saved?'초안 저장됨':'초안 저장 실패'
+    }else if(body.value)$('.saved').textContent='초안 저장됨'
+  }
+  form.switchTo=mode=>{
+    if(mode==='review'&&!body.value.trim()){
+      body.focus()
+      $('.saved').textContent='본문을 먼저 입력해 주세요.'
+      return
+    }
+    if(form.mode==='draft'){
+      selection={start:body.selectionStart,end:body.selectionEnd,direction:body.selectionDirection,scroll:body.scrollTop}
+      document.activeElement?.blur()
+    }
+    form.mode=mode
+    for(const panel of editor.querySelectorAll('.pane'))panel.hidden=!panel.classList.contains(mode)
+    fitEditor()
+    if(mode==='draft'){
+      body.focus({preventScroll:true})
+      body.setSelectionRange(selection.start,selection.end,selection.direction)
+      body.scrollTop=selection.scroll
+      revealCaret(body)
+    }else if(mode==='adjust')displayCut()
+    else{
+      if(!s)review.querySelector('h2').textContent=$('#title').value
+      const box=$('.preview')
+      box.innerHTML=esc(original())+'<b>'+esc(body.value)+'</b>'
+      review.scrollTop=0
+      const start=box.querySelector('b').getClientRects()[0]
+      if(s&&start)review.scrollTop=start.top-review.getBoundingClientRect().top-review.clientHeight*.38
+      review.focus({preventScroll:true})
+    }
+  }
+  if(s)$('#cut').onclick=e=>{
     const caret=document.caretPositionFromPoint?.(e.clientX,e.clientY)
     const range=document.caretRangeFromPoint?.(e.clientX,e.clientY)
     const node=caret?.offsetNode||range?.startContainer
-    if (!node || !$('#cut').contains(node)) return
+    if(!node||!$('#cut').contains(node))return
     const pos=(caret?.offset??range.startOffset)+(node.parentElement.tagName==='SPAN'?points[+at.value]:0)
     at.value=Math.max(0,points.findIndex(n=>n>=pos))
-    preview({target:at})
+    update({target:at})
   }
-  $('#write').oninput=preview
-  preview()
+  editor.oninput=update
+  let caretFrame
+  function queueCaret(){
+    cancelAnimationFrame(caretFrame)
+    caretFrame=requestAnimationFrame(()=>{
+      if(document.activeElement===body)revealCaret(body)
+    })
+  }
+  body.onfocus=queueCaret
+  body.oninput=queueCaret
+  editor.onkeydown=e=>{
+    if(e.isComposing)return
+    if(e.key==='Escape'&&form.mode!=='draft')form.switchTo('draft')
+    if(e.key==='Enter'&&e.target.id==='title'){e.preventDefault();body.focus()}
+  }
+  fitEditor()
+  update()
 }
 
 function render(){
@@ -492,6 +608,15 @@ async function act(action,id,pos) {
   const s=m.get(id)
   switch(action){
     case 'retry':return boot()
+    case 'compose':return composeMenu()
+    case 'chooseSentence':
+      sheet.close()
+      $('.write-tip')?.remove()
+      $('.nav').insertAdjacentHTML('beforebegin',`<div role="status" class="write-tip"><span>이어 쓰고 싶은 문장을 눌러 보세요.<small>원래 이야기는 그대로 남아요.</small></span>${square('hideTip','close','안내 닫기')}</div>`)
+      return
+    case 'hideTip':return $('.write-tip')?.remove()
+    case 'review':case 'adjust':case 'draft':return form.switchTo(action)
+    case 'hideKeys':return document.activeElement?.blur()
     case 'close':return sheet.close()
     case 'back':if(peek)return restorePeek();return history.state?.back?history.back():go('#home',true)
     case 'hot':case 'latest':latest=action==='latest';await api();return render()
@@ -707,6 +832,7 @@ document.addEventListener('submit',e=>{
   const f=e.target
   run(async()=>{
     if(f.id==='write'){
+      if(form.mode!=='review')return form.switchTo('review')
       const {s,key,points,request}=form
       const id=await api({op:'post',parent:s?.id,cut:points[$('#at')?.value],body:$('#body').value,
         title:$('#title')?.value,end:$('#end').checked,key:request})
