@@ -1,5 +1,5 @@
-import samples from './samples.js?v=ed2'
-import { ends, model } from './model.js?v=ed2'
+import samples from './samples.js?v=gh11'
+import { ends, model } from './model.js?v=gh11'
 
 const key='galpi:v1:sample-library'
 const me=1000000
@@ -72,9 +72,15 @@ export function browserState(request){
   const library=stored?JSON.parse(stored):{me:{id:me,name:'새 독자'},scenes:copy(samples),blocked:[]}
   if(stored){
     // Older libraries can already have private posts at 28 and above.
-    const ids=new Set(library.scenes.map(s=>s.id))
-    const additions=samples.filter(s=>s.id>=1000000000&&!ids.has(s.id))
-    library.scenes.unshift(...copy(additions))
+    const existing=new Map(library.scenes.map(s=>[s.id,s]))
+    for(const sample of samples){
+      if(sample.id<1000000000)continue
+      const prior=existing.get(sample.id)
+      if(!prior)library.scenes.unshift(copy(sample))
+      // Only extend a published text with an identical prefix. Keep cuts and reactions.
+      else if(prior.user===sample.user&&prior.body.length<sample.body.length&&sample.body.startsWith(prior.body))
+        prior.body=sample.body
+    }
   }
   const result=request?apply(library,request):undefined
   if(request){
