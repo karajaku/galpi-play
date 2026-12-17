@@ -1,5 +1,5 @@
-import {model, ends, readingCards, continuation} from './model.js?v=gh11'
-import {icon,logo,avatar} from './icons.js?v=gh11'
+import {model, ends, readingCards, continuation} from './model.js?v=ed21'
+import {icon,logo,avatar} from './icons.js?v=ed21'
 
 const portable=document.documentElement.hasAttribute('data-portable')
 const storagePrefix=portable?'galpi:v1:':''
@@ -36,7 +36,7 @@ function show(title,html) {
 function setData(data){db=data;m=model(db.scenes)}
 async function api(body) {
   if(portable){
-    const {browserState}=await import('./portable.js?v=gh11')
+    const {browserState}=await import('./portable.js?v=ed21')
     const data=browserState(body)
     setData(data)
     return data.result
@@ -58,7 +58,7 @@ function nav(page='home'){
 }
 async function composeMenu(){
   const selected=$('.reading .write-here')
-  if(selected){await api();return writeFromSentence(selected.hash)}
+  if(selected){await api();return writeFromSentence()}
   show('나도 쓰기',
     btn('chooseSentence',icon('branch',23)+'<span>읽던 이야기에서 다르게 쓰기<small>원하는 문장 뒤에 내 이야기를 이어 가요.</small></span>'+icon('arrow',17),'compose-option')+
     link('write',icon('write',22)+'<span>새 이야기 시작하기<small>빈 페이지에서 첫 문장을 써요.</small></span>'+icon('arrow',17),'compose-option'))
@@ -118,18 +118,26 @@ function visibleComments(s,pos){
   return s.comments.filter(c=>(c.pos??s.body.length)<=pos)
 }
 let expanded=null
-function sentenceAction({pieces}){
-  const piece=pieces.find(p=>p.s.id===expanded.id)
-  if(!piece)return ''
-  const {s,limit}=piece, {from,to}=expanded
+function sentenceSelection(leaf,sentence){
+  const index=+leaf.dataset.page, piece=sentence.closest('.passage')
+  const id=+piece.dataset.scene, from=+sentence.dataset.from, to=+sentence.dataset.to
+  const {limit}=pages[index].pieces.find(p=>p.s.id===id)
+  // Save a source anchor, since a new branch can change pagination.
+  const offset=Math.max(from,+piece.dataset.offset)
+  const top=sentence.getBoundingClientRect().top
+  return {index,id,from,to,offset,top,y:scrollY,route:'fork/'+id+'/'+limit+'/at/'+to}
+}
+function sentenceAction(){
+  if(!expanded.id)return ''
+  const {id,from,to,route}=expanded, s=m.get(id)
   const quote=esc(s.body.slice(from,to))
   const label='<span>'+icon('write',17)+'여기서 다르게 쓰기</span>'
-  return link('fork/'+s.id+'/'+limit+'/at/'+to,
+  return link(route,
     label+'<small>'+esc(s.name)+' · '+quote+'</small>','write-here')
 }
 function reactionBar(page,index){
   const {pieces}=page
-  return '<div class="reactions">'+sentenceAction(page)+pieces.map(({s,text,to},i)=>{
+  return '<div class="reactions">'+sentenceAction()+pieces.map(({s,text,to},i)=>{
     const liked=s.likes.some(v=>v.user===db.me.id)
     const count=visibleComments(s,to).length+(s.notes||[]).filter(n=>n.pos<=to).length
     const quote=pieces.length>1?'<small>'+esc(short(text.trim(),28))+'</small>':''
@@ -182,7 +190,16 @@ function spread(page,index,preview=peek,incoming=false){
 }
 function toggleCredit(leaf,sentence){
   const index=+leaf.dataset.page
-  if(sentence)$('.write-tip')?.remove()
+  if(window.getSelection().toString())return
+  const tip=$('.write-tip')
+  if(tip){
+    if(!sentence)return
+    const selection=sentenceSelection(leaf,sentence)
+    return run(async()=>{
+      await api()
+      if(tip.isConnected&&sentence.isConnected)writeFromSentence(selection)
+    })
+  }
   const close=expanded?.index===index&&(!sentence||sentence.getAttribute('aria-pressed')==='true')
   const before=leaf.getBoundingClientRect().top
   $('.reading .reactions')?.remove()
@@ -193,12 +210,7 @@ function toggleCredit(leaf,sentence){
   if(delta)window.scrollBy(0,delta)
   expanded={index}
   if(sentence){
-    const piece=sentence.closest('.passage')
-    const from=+sentence.dataset.from,to=+sentence.dataset.to
-    // Save a source anchor, since a new branch can change pagination.
-    const offset=Math.max(from,+piece.dataset.offset)
-    const top=sentence.getBoundingClientRect().top
-    expanded={index,id:+piece.dataset.scene,from,to,offset,top,y:scrollY}
+    expanded=sentenceSelection(leaf,sentence)
     sentence.setAttribute('aria-pressed','true')
   }
   leaf.querySelector('.prose').insertAdjacentHTML('afterend',reactionBar(pages[index],index))
@@ -538,8 +550,10 @@ function render(){
     app.innerHTML=header('안내')+'<p class="empty">볼 수 없는 장면입니다.</p>'+link('home','발견으로','primary wide')
   else if(page==='read'&&s){
     const opened=app.querySelector('#authors[open]')&&app.dataset.route===location.hash
+    const tip=app.dataset.route===location.hash&&$('.write-tip')
     app.dataset.route=location.hash
     app.innerHTML=reader(s.id)
+    if(tip)$('.nav').before(tip)
     for(const leaf of app.querySelectorAll('.choice'))
       leaf.addEventListener('touchmove',guardSwipe,{passive:false})
     // A preview hides the rest of the story. Keep enough scroll range for
@@ -554,12 +568,12 @@ function render(){
   } else if(page==='shelf') app.innerHTML=shelf()
   else app.innerHTML=home()
 }
-function writeFromSentence(hash){
-  if(!expanded?.id||!m.get(expanded.id))return toast('지금은 볼 수 없는 장면이에요.')
-  const {id,offset,top,y}=expanded
+function writeFromSentence(selection=expanded){
+  if(!selection?.id||!m.get(selection.id))return toast('지금은 볼 수 없는 장면이에요.')
+  const {id,offset,top,y}=selection
   const resume={id,offset,top,peek}
   history.replaceState({...history.state,readingLimit,y,i:-1,resume},'')
-  history.pushState({back:true,fromSentence:true},'',hash)
+  history.pushState({back:true,fromSentence:true},'','#'+selection.route)
   paint()
 }
 function restoreSentence({id,offset,top}){
@@ -612,7 +626,7 @@ async function act(action,id,pos) {
     case 'chooseSentence':
       sheet.close()
       $('.write-tip')?.remove()
-      $('.nav').insertAdjacentHTML('beforebegin',`<div role="status" class="write-tip"><span>이어 쓰고 싶은 문장을 눌러 보세요.<small>원래 이야기는 그대로 남아요.</small></span>${square('hideTip','close','안내 닫기')}</div>`)
+      $('.nav').insertAdjacentHTML('beforebegin',`<div role="status" class="write-tip"><span>문장을 누르면 바로 편집기가 열려요.<small>원래 이야기는 그대로 남아요.</small></span>${square('hideTip','close','문장 선택 취소')}</div>`)
       return
     case 'hideTip':return $('.write-tip')?.remove()
     case 'review':case 'adjust':case 'draft':return form.switchTo(action)
@@ -794,6 +808,7 @@ document.addEventListener('keydown',e=>{
   if(['Enter',' '].includes(e.key)&&e.target.matches('.sentence')){
     e.preventDefault();toggleCredit(e.target.closest('.leaf'),e.target);return
   }
+  if(e.key==='Escape'&&$('.write-tip'))return $('.write-tip').remove()
   if(e.key==='Escape'&&peek){restorePeek();return}
   if(!['ArrowRight','ArrowLeft'].includes(e.key))return
   const choice=e.target.closest('.choice')||[...app.querySelectorAll('.choice')].find(el=>{
@@ -808,7 +823,7 @@ document.addEventListener('click',e=>{
   if(leaf&&!e.target.closest('button,a,.reactions,.decision')){
     if(leaf.classList.contains('choice')&&e.clientX>leaf.getBoundingClientRect().right)
       return run(()=>flip(+leaf.dataset.page,1))
-    if(!window.getSelection().toString())toggleCredit(leaf,e.target.closest('.sentence'))
+    toggleCredit(leaf,e.target.closest('.sentence'))
     return
   }
   const a=e.target.closest('a[href^="#"]')
@@ -816,7 +831,7 @@ document.addEventListener('click',e=>{
     e.preventDefault()
     run(async()=>{
       await api()
-      if(a.classList.contains('write-here'))writeFromSentence(a.hash)
+      if(a.classList.contains('write-here'))writeFromSentence()
       else go(a.hash)
     })
     return
