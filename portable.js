@@ -1,5 +1,5 @@
-import samples from './samples.js?v=ax1'
-import { ends, model } from './model.js?v=ax1'
+import samples from './samples.js?v=gh1'
+import { ends, model } from './model.js?v=gh1'
 
 const key='galpi:v1:sample-library'
 const me=1000000
@@ -70,6 +70,12 @@ export function browserState(request){
   let stored
   try{stored=localStorage.getItem(key)}catch{}
   const library=stored?JSON.parse(stored):{me:{id:me,name:'새 독자'},scenes:copy(samples),blocked:[]}
+  if(stored){
+    // Older libraries can already have private posts at 28 and above.
+    const ids=new Set(library.scenes.map(s=>s.id))
+    const additions=samples.filter(s=>s.id>=1000000000&&!ids.has(s.id))
+    library.scenes.unshift(...copy(additions))
+  }
   const result=request?apply(library,request):undefined
   if(request){
     try{localStorage.setItem(key,JSON.stringify(library))}

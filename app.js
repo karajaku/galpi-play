@@ -1,5 +1,5 @@
-import {model, ends, readingCards, continuation} from './model.js?v=ax1'
-import {icon,logo,avatar} from './icons.js?v=ax1'
+import {model, ends, readingCards, continuation} from './model.js?v=gh1'
+import {icon,logo,avatar} from './icons.js?v=gh1'
 
 const portable=document.documentElement.hasAttribute('data-portable')
 const storagePrefix=portable?'galpi:v1:':''
@@ -36,7 +36,7 @@ function show(title,html) {
 function setData(data){db=data;m=model(db.scenes)}
 async function api(body) {
   if(portable){
-    const {browserState}=await import('./portable.js?v=ax1')
+    const {browserState}=await import('./portable.js?v=gh1')
     const data=browserState(body)
     setData(data)
     return data.result
