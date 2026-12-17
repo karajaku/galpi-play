@@ -1,5 +1,5 @@
-import {model, ends, readingCards, continuation} from './model.js?v=ed21'
-import {icon,logo,avatar} from './icons.js?v=ed21'
+import {model, ends, readingCards, continuation} from './model.js?v=ed22'
+import {icon,logo,avatar} from './icons.js?v=ed22'
 
 const portable=document.documentElement.hasAttribute('data-portable')
 const storagePrefix=portable?'galpi:v1:':''
@@ -36,7 +36,7 @@ function show(title,html) {
 function setData(data){db=data;m=model(db.scenes)}
 async function api(body) {
   if(portable){
-    const {browserState}=await import('./portable.js?v=ed21')
+    const {browserState}=await import('./portable.js?v=ed22')
     const data=browserState(body)
     setData(data)
     return data.result
@@ -56,9 +56,8 @@ function nav(page='home'){
     :'<a class="new" href="#write" aria-label="새 글">'+icon('plus',26)+'</a>'
   return `<nav class="nav">${link('home',icon('home',23)+'발견',page==='home'?'active':'')}${write}${link('shelf',icon('shelf',23)+'내 서재',page==='shelf'?'active':'')}</nav>`
 }
-async function composeMenu(){
-  const selected=$('.reading .write-here')
-  if(selected){await api();return writeFromSentence()}
+function composeMenu(){
+  if($('.reading .write-here'))return writeFromSentence()
   show('나도 쓰기',
     btn('chooseSentence',icon('branch',23)+'<span>읽던 이야기에서 다르게 쓰기<small>원하는 문장 뒤에 내 이야기를 이어 가요.</small></span>'+icon('arrow',17),'compose-option')+
     link('write',icon('write',22)+'<span>새 이야기 시작하기<small>빈 페이지에서 첫 문장을 써요.</small></span>'+icon('arrow',17),'compose-option'))
@@ -194,11 +193,7 @@ function toggleCredit(leaf,sentence){
   const tip=$('.write-tip')
   if(tip){
     if(!sentence)return
-    const selection=sentenceSelection(leaf,sentence)
-    return run(async()=>{
-      await api()
-      if(tip.isConnected&&sentence.isConnected)writeFromSentence(selection)
-    })
+    return run(()=>writeFromSentence(sentenceSelection(leaf,sentence)))
   }
   const close=expanded?.index===index&&(!sentence||sentence.getAttribute('aria-pressed')==='true')
   const before=leaf.getBoundingClientRect().top
@@ -574,7 +569,11 @@ function writeFromSentence(selection=expanded){
   const resume={id,offset,top,peek}
   history.replaceState({...history.state,readingLimit,y,i:-1,resume},'')
   history.pushState({back:true,fromSentence:true},'','#'+selection.route)
+  // Use the displayed story. Keep focus inside the tap for the iOS keyboard.
   paint()
+  const body=$('#body')
+  body.focus({preventScroll:true})
+  body.setSelectionRange(body.value.length,body.value.length)
 }
 function restoreSentence({id,offset,top}){
   const fragments=app.querySelectorAll('.passage[data-scene="'+id+'"]')
@@ -829,11 +828,8 @@ document.addEventListener('click',e=>{
   const a=e.target.closest('a[href^="#"]')
   if(a && !e.ctrlKey && !e.metaKey){
     e.preventDefault()
-    run(async()=>{
-      await api()
-      if(a.classList.contains('write-here'))writeFromSentence()
-      else go(a.hash)
-    })
+    if(a.classList.contains('write-here'))return run(()=>writeFromSentence())
+    run(async()=>{await api();go(a.hash)})
     return
   }
   const button=e.target.closest('[data-do]')
