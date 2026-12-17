@@ -115,7 +115,9 @@ input[type=checkbox]{accent-color:var(--accent);height:19px;width:19px}
 summary{cursor:pointer;font-weight:600;padding:12px 0;font-size:14px;color:#63568e}
 #authors{border-top:1px solid var(--line)}
 .credits summary{padding:4px 0}
-.leaf .prose{padding:20px 0 17px;line-height:1.92;color:#26243b}
+.leaf .prose{padding:20px 0 6px;line-height:1.92;color:#26243b}
+.card-progress{text-align:right;padding-bottom:12px;font-size:13px;line-height:18px;letter-spacing:.025em;color:var(--muted);font-variant-numeric:tabular-nums;user-select:none;-webkit-user-select:none}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .sentence{cursor:pointer;border-radius:4px}
 @media(hover:hover){.sentence:hover{background:#f1edff}}
 .sentence[aria-pressed=true]{background:#ede9ff;color:#3e308b}

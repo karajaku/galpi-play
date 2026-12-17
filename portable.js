@@ -1,5 +1,5 @@
-import samples from './samples.js?v=ed22'
-import { ends, model } from './model.js?v=ed22'
+import samples from './samples.js?v=pg1'
+import { ends, model } from './model.js?v=pg1'
 
 const key='galpi:v1:sample-library'
 const me=1000000

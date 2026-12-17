@@ -1,5 +1,5 @@
-import {model, ends, readingCards, continuation} from './model.js?v=ed22'
-import {icon,logo,avatar} from './icons.js?v=ed22'
+import {model, ends, readingCards, continuation} from './model.js?v=pg1'
+import {icon,logo,avatar} from './icons.js?v=pg1'
 
 const portable=document.documentElement.hasAttribute('data-portable')
 const storagePrefix=portable?'galpi:v1:':''
@@ -36,7 +36,7 @@ function show(title,html) {
 function setData(data){db=data;m=model(db.scenes)}
 async function api(body) {
   if(portable){
-    const {browserState}=await import('./portable.js?v=ed22')
+    const {browserState}=await import('./portable.js?v=pg1')
     const data=browserState(body)
     setData(data)
     return data.result
@@ -162,6 +162,9 @@ function passage(piece,first,open){
   }
   return `<span class="passage" data-scene="${s.id}" data-offset="${from}">${html}${esc(s.body.slice(offset,to))}</span>`
 }
+function cardProgress({current,total}){
+  return `<div class="card-progress"><span aria-hidden="true">${current} / ${total}</span><span class="sr-only">전체 ${total}장 중 ${current}번째 카드</span></div>`
+}
 function spread(page,index,preview=peek,incoming=false){
   const {fork,pieces}=page
   const alt=preview&&atFork(page,preview)
@@ -181,7 +184,10 @@ function spread(page,index,preview=peek,incoming=false){
   }
   const body=pieces.map((p,i)=>passage(p,i===0,open)).join('')
   const leaf=`<section class="leaf${fork?' choice':''}${alt?' peeking':''}${incoming?' incoming':''}" data-page="${index}" ${incoming?'inert aria-hidden="true"':fork?'id="'+anchorId(fork)+'" tabindex="-1"':''}>
-    ${nav}<div class="prose" role="group" aria-label="문장을 선택해 다르게 쓰기 또는 반응 보기">${body}</div>
+    ${nav}<div class="card-body">
+      <div class="prose" role="group" aria-label="문장을 선택해 다르게 쓰기 또는 반응 보기">${body}</div>
+      ${pieces.length&&page.progress?cardProgress(page.progress):''}
+    </div>
     ${pieces.length?(open?reactionBar(page,index):''):'<p class="hint">여기까지 읽었어요. 옆으로 넘겨 다음 이야기를 보세요.</p>'}
     ${alt?`<div class="preview-position" role="status">다른 전개 ${position}</div><div class="decision">${btn('cancelPeek','비교 닫기','secondary') }${btn('keepPeek','이 전개로 계속 읽기','primary')}</div>`:''}
   </section>`
@@ -208,7 +214,7 @@ function toggleCredit(leaf,sentence){
     expanded=sentenceSelection(leaf,sentence)
     sentence.setAttribute('aria-pressed','true')
   }
-  leaf.querySelector('.prose').insertAdjacentHTML('afterend',reactionBar(pages[index],index))
+  leaf.querySelector('.card-body').insertAdjacentHTML('afterend',reactionBar(pages[index],index))
   const bar=leaf.querySelector('.reactions')
   const bottom=bar.getBoundingClientRect().bottom
   const room=Math.max(0,(expanded.top??before)-72)
@@ -218,20 +224,23 @@ function toggleCredit(leaf,sentence){
     window.scrollBy(0,Math.max(needed,Math.min(bottom-innerHeight+90,room)))
   }
 }
-function variantPage(fork,target,limit){
+function variantPage({fork,progress},target,limit){
   const variant=readingCards(m,target,limit).find(p=>atFork(p,fork))
-  return {fork,pieces:variant?.pieces||[]}
+  return {fork,progress,pieces:variant?.pieces||[]}
 }
 function cardReader(id){
   const limit=readingLimit
   pages=readingCards(m,id,limit)
+  // Number the chosen path before a preview temporarily hides the later cards.
+  const numbered=pages.filter(page=>page.pieces.length)
+  numbered.forEach((page,i)=>{page.progress={current:i+1,total:numbered.length}})
   const idx=peek?pages.findIndex(p=>atFork(p,peek)):-1
   if(peek){
     const fork=pages[idx]?.fork
     if(!fork||!fork.keys.includes(peek.key)||!m.get(peek.target))peek=null
     else{
       pages=pages.slice(0,idx+1)
-      pages[idx]=variantPage(fork,peek.target,limit)
+      pages[idx]=variantPage(pages[idx],peek.target,limit)
     }
   }
   return '<div class="reading">'+pages.map((page,index)=>spread(page,index)).join('')+'</div>'
@@ -703,7 +712,7 @@ function drawDrag(g,dx){
     g.other?.remove()
     const next=adjacent(g.index,dir)
     const target=next?.target??+location.hash.split('/')[1]
-    const page=variantPage(pages[g.index].fork,target,readingLimit)
+    const page=variantPage(pages[g.index],target,readingLimit)
     g.leaf.insertAdjacentHTML('afterend',spread(page,g.index,next,true))
     g.other=g.leaf.nextElementSibling
   }
