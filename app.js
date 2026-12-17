@@ -1,5 +1,5 @@
-import {model, ends, readingCards, continuation} from './model.js'
-import {icon,logo,avatar} from './icons.js'
+import {model, ends, readingCards, continuation} from './model.js?v=ip2'
+import {icon,logo,avatar} from './icons.js?v=ip2'
 
 const portable=document.documentElement.hasAttribute('data-portable')
 const storagePrefix=portable?'galpi:v1:':''
@@ -36,7 +36,7 @@ function show(title,html) {
 function setData(data){db=data;m=model(db.scenes)}
 async function api(body) {
   if(portable){
-    const {browserState}=await import('./portable.js')
+    const {browserState}=await import('./portable.js?v=ip2')
     const data=browserState(body)
     setData(data)
     return data.result
@@ -101,80 +101,111 @@ function pointList(id,pos) {
     (pos<s.body.length ? pick({...s,body:s.body.slice(pos)},'원문 계속') : '')+
     kids.map(k=>pick(k)).join('')+link('write/'+id+'/'+pos,'이 위치에서 이어쓰기','primary wide'))
 }
-let peek=null, pages=[]
+let peek=null, pages=[], readingLimit
 const atFork=(page,p)=>page.fork?.id===p.id&&page.fork.pos===p.pos
 const anchorId=p=>'fork-'+p.id+'-'+p.pos
 const cardLimit=()=>Math.max(105,Math.min(280,Math.floor((Math.min(innerWidth,480)-82)/18)*Math.floor((innerHeight-410)/36)))
 function visibleComments(s,pos){
   return s.comments.filter(c=>(c.pos??s.body.length)<=pos)
 }
-function reactionBar(page,index){
-  const pieces=page.pieces
-  if(!pieces.length)return ''
-  const {s,to}=pieces[0], multi=pieces.length>1
-  const liked=s.likes.some(l=>l.user===db.me.id)
-  const names=[...new Map(pieces.map(p=>[p.s.user,p.s.name])).values()]
-  const count=pieces.reduce((sum,p)=>sum+visibleComments(p.s,p.to).length,0)
-  const notes=pieces.reduce((sum,p)=>sum+(p.s.notes||[]).filter(n=>n.pos<=p.to).length,0)
-  return `<div class="reactions">
-    ${btn('writers:'+index,avatar(s.user)+'<span>'+esc(names[0])+(names.length>1?' 외 '+(names.length-1)+'명':'')+'</span>','byline','이 대목의 작가와 구절')}
-    ${btn(multi?'hearts:'+index:'like:'+s.id,icon('heart',19,!multi&&liked)+(multi?'좋아요':s.likes.length),!multi&&liked?'reacted':'',multi?'좋아요를 보낼 구절 선택':liked?'좋아요 취소':'좋아요')}
-    ${btn('talk:'+index,icon('comment',19)+(count+notes),'','댓글과 전개 감상')}</div>`
+let expanded=null
+function reactionBar({pieces},index){
+  return '<div class="reactions">'+pieces.map(({s,text,to},i)=>{
+    const liked=s.likes.some(v=>v.user===db.me.id)
+    const count=visibleComments(s,to).length+(s.notes||[]).filter(n=>n.pos<=to).length
+    const quote=pieces.length>1?'<small>'+esc(short(text.trim(),28))+'</small>':''
+    return `<div class="credit">${btn('line:'+index+':'+i,avatar(s.user)+'<span>'+esc(s.name)+quote+'</span>','byline')}
+      ${btn('like:'+s.id,icon('heart',19,liked)+s.likes.length,liked?'reacted':'',liked?'좋아요 취소':'좋아요')}
+      ${btn('comments:'+s.id+':'+to,icon('comment',19)+count,'','댓글과 전개 감상')}</div>`
+  }).join('')+'</div>'
 }
-function spread(page,index){
+function spread(page,index,preview=peek,incoming=false){
   const {fork,pieces}=page
-  const alt=peek&&atFork(page,peek)
+  const alt=preview&&atFork(page,preview)
+  const open=!incoming&&expanded===index
   let nav=''
   if(fork){
     const {keys,active}=fork
-    const at=keys.indexOf(alt?peek.key:active)
+    const at=keys.indexOf(alt?preview.key:active)
     const marks=keys.length<=8?keys.map((key,i)=>`<i class="${at===i?'here':''}"></i>`).join(''):''
     nav=`<div class="crossing">
       ${btn('left:'+index,icon('back'),'turn','이전 전개')}
-      <div><b>${icon('branch',15)} ${alt?'다른 전개 미리보기':'다른 전개 보기'} <span>${at+1} / ${keys.length}</span></b>
+      <div><b>${icon('branch',15)} ${alt?'전개 미리보기':'다른 전개'} <span>${at+1} / ${keys.length}</span></b>
       <div class="markers">${marks}</div></div>
       ${btn('right:'+index,icon('back'),'turn next','다음 전개')}</div>`
   }
-  return `<section class="leaf${fork?' choice':''}${alt?' peeking':''}" data-page="${index}" ${fork?'id="'+anchorId(fork)+'" tabindex="0" aria-label="좌우로 다른 전개 보기"':''}>
-    ${nav}<div class="prose">${pieces.map((p,i)=>`<span class="passage" data-do="line:${index}:${i}">${i===0?esc(p.text).replace(/^\s*\n/,v=>'<span class="line-breaks">'+v+'</span>'):esc(p.text)}</span>`).join('')}</div>
-    ${pieces.length?reactionBar(page,index):'<p class="hint">여기까지 읽었어요. 옆으로 넘겨 다음 이야기를 보세요.</p>'}
+  const body=pieces.map((p,i)=>`<span class="passage">${i===0?esc(p.text).replace(/^\s*\n/,v=>'<span class="line-breaks">'+v+'</span>'):esc(p.text)}</span>`).join('')
+  const leaf=`<section class="leaf${fork?' choice':''}${alt?' peeking':''}${incoming?' incoming':''}" data-page="${index}" ${incoming?'inert aria-hidden="true"':fork?'id="'+anchorId(fork)+'" tabindex="-1"':''}>
+    ${nav}<div class="prose" tabindex="0" role="button" aria-expanded="${open}" aria-description="작가와 반응 보기 또는 접기">${body}</div>
+    ${pieces.length?(open?reactionBar(page,index):''):'<p class="hint">여기까지 읽었어요. 옆으로 넘겨 다음 이야기를 보세요.</p>'}
     ${alt?`<div class="decision">${btn('cancelPeek','비교 닫기','secondary') }${btn('keepPeek','이 전개로 계속 읽기','primary')}</div>`:''}
   </section>`
+  return fork&&!incoming?'<div class="carousel">'+leaf+'</div>':leaf
+}
+function toggleCredit(leaf){
+  const index=+leaf.dataset.page
+  const wasOpen=index===expanded
+  const before=leaf.getBoundingClientRect().top
+  $('.reading .reactions')?.remove()
+  $('.reading [aria-expanded="true"]')?.setAttribute('aria-expanded','false')
+  expanded=null
+  if(!wasOpen&&pages[index].pieces.length){
+    expanded=index
+    const text=leaf.querySelector('.prose')
+    text.setAttribute('aria-expanded','true')
+    text.insertAdjacentHTML('afterend',reactionBar(pages[index],index))
+    const delta=leaf.getBoundingClientRect().top-before
+    if(delta)window.scrollBy(0,delta)
+    const bar=leaf.querySelector('.reactions')
+    const bottom=bar.getBoundingClientRect().bottom
+    if(bottom>innerHeight-90)window.scrollBy(0,Math.min(bottom-innerHeight+90,Math.max(0,before-65)))
+  }
+}
+function variantPage(fork,target,limit){
+  const variant=readingCards(m,target,limit).find(p=>atFork(p,fork))
+  return {fork,pieces:variant?.pieces||[]}
 }
 function cardReader(id){
-  const limit=peek?.limit||cardLimit()
+  const limit=readingLimit
   pages=readingCards(m,id,limit)
   const idx=peek?pages.findIndex(p=>atFork(p,peek)):-1
   if(peek){
     const fork=pages[idx]?.fork
     if(!fork||!fork.keys.includes(peek.key)||!m.get(peek.target))peek=null
     else{
-      const variant=readingCards(m,peek.target,limit).find(p=>atFork(p,peek))
       pages=pages.slice(0,idx+1)
-      pages[idx]={...variant,fork,pieces:variant?.pieces||[]}
+      pages[idx]=variantPage(fork,peek.target,limit)
     }
   }
-  return '<div class="reading">'+pages.map(spread).join('')+'</div>'
+  return '<div class="reading">'+pages.map((page,index)=>spread(page,index)).join('')+'</div>'
+}
+function adjacent(index,offset){
+  const p=pages[index].fork
+  const keys=p.keys
+  const key=keys[(keys.indexOf(peek?.key??p.active)+offset+keys.length)%keys.length]
+  if(key===p.active)return null
+  return {...p,key,target:continuation(m,p,key),y:peek?.y??window.scrollY}
 }
 function flip(index,offset){
   const p=pages[index]?.fork
   if(!p)return
   if(peek&&!atFork(pages[index],peek)){restorePeek();return}
-  const keys=p.keys
-  const key=keys[(keys.indexOf(peek?.key??p.active)+offset+keys.length)%keys.length]
-  if(key===p.active)return restorePeek()
+  const next=adjacent(index,offset)
+  if(!next)return restorePeek()
   const y=window.scrollY
-  peek={...p,key,target:continuation(m,p,key),y:peek?.y??y,limit:peek?.limit??cardLimit()}
+  peek=next
+  expanded=null
   render()
   const el=document.getElementById(anchorId(p))
   window.scrollTo(0,y)
-  if(el.getBoundingClientRect().top>innerHeight*.48||el.getBoundingClientRect().top<52)
+  if(el.getBoundingClientRect().top>innerHeight*.55||el.getBoundingClientRect().top<52)
     el.scrollIntoView({block:'start'})
   el.focus({preventScroll:true})
 }
 function restorePeek(){
   if(!peek)return
   const p=peek
+  expanded=null
   peek=null
   render()
   window.scrollTo(0,p.y)
@@ -188,7 +219,7 @@ async function keepPeek(){
     peek=null;render();return toast('지금은 볼 수 없는 전개예요.')
   }
   const back={hash:location.hash,y:p.y}
-  history.replaceState({...history.state,y:p.y},'')
+  history.replaceState({...history.state,y:p.y,readingLimit},'')
   history.pushState({back:true,returnTo:back},'','#read/'+p.target)
   paint()
   const el=document.getElementById(anchorId(p))
@@ -201,10 +232,10 @@ function ending(parts,tail){
   const writers=new Map(parts.map(({s})=>[s.user,s.name]))
   return `<section class="ending">
     <div class="eyebrow">완결</div>
-    <h2>함께 쓴 작가</h2><p>${[...writers.values()].map(esc).join(' · ')}</p>
+    <details class="credits"><summary>함께 쓴 작가와 한 편 평가</summary><p>${[...writers.values()].map(esc).join(' · ')}</p>
     ${writers.has(db.me.id)?'<p>내가 참여한 한 편 · 좋아요 '+(tail.bookLikes?.length||0)+'</p>':
     btn('bookLike:'+tail.id,icon('heart',18,liked)+(liked?'한 편 좋아요 취소':'이 한 편이 좋아요')+' '+(tail.bookLikes?.length||0),liked?'book voted':'book')}
-    <small>작가별 좋아요와 별개로 저장되며 추천에는 반영되지 않아요.</small>
+    <small>작가별 좋아요와 별개로 저장되며 추천에는 반영되지 않아요.</small></details>
   </section>`
 }
 function reader(id) {
@@ -221,22 +252,22 @@ function reader(id) {
   return header(peek?btn('cancelPeek','읽던 곳으로','cta'):returning?btn('return','읽던 곳으로','cta'):portable?'체험판 · 이 브라우저에만 저장':db.demo?'작품 읽기 · 체험판':'작품 읽기',square('share:'+(peek?.target??id),'share','경로 공유'))+
     `<section class="book-view">
     <div class="book-title${root.id===1?' moon':''}">
-      <div>${id===best.id?label:tail.end?'다른 결말':'이야기'} · ${new Set(parts.map(p=>p.s.user)).size}명 참여</div>
+      <div>${id===best.id?label:tail.end?'다른 결말':'이야기'}</div>
       <h1>${title(root)}</h1>
     </div>
     ${long?`<div class="book-tools">${btn('authors',icon('book',17)+'장면별 작가','secondary')}${alternatives}</div>`:''}
-    ${count?'<div class="guide">'+icon('branch',16)+'갈림길에서 좌우로 넘겨 보세요'+(long?btn('jump','갈림길로 ↓','cta'):'')+'</div>':''}
+    ${count?'<div class="guide">'+icon('branch',16)+'좌우로 넘기기 · 탭하여 반응 보기'+(long?btn('jump','갈림길로 ↓','cta'):'')+'</div>':''}
     ${content}
     ${peek?'':`${ending(parts,tail)}
       ${follow.length===1?link('read/'+continuation(m,{id},follow[0].id),(tail.end?'후일담 읽기':'다음 장면 읽기')+icon('arrow',16),'secondary wide'):''}
       <div class="row">${link('write/'+id+'/'+tail.body.length,icon('write',18)+'이어쓰기','primary')}
       ${long?'':alternatives}</div>
       ${id!==best.id?link('read/'+best.id,label+' 읽기 '+icon('arrow',16),'secondary wide'):''}
-      <div class="bar" id="authors" tabindex="-1"><h2>장면별로 보기</h2>${long?btn('start','처음으로 ↑','cta'):''}</div>
+      <details id="authors" tabindex="-1"><summary>장면별로 보기 · 작가와 이어쓰기</summary>${long?btn('start','처음으로 ↑','cta'):''}
       ${parts.map(({s,cut,text})=>`<section class="unit">${author(s)}<p>${esc(short(text,85))}</p>
         ${branchLinks(s,cut)}<div class="bar">${link('fork/'+s.id+'/'+cut,icon('branch',16)+'여기서 다르게 쓰기','cta')}
           ${s.id!==id?link('read/'+s.id,'원문 보기','meta'):''}</div>
-        ${actions(s,cut)}</section>`).join('')}`}
+        ${actions(s,cut)}</section>`).join('')}</details>`}
     </section>`+nav()
 }
 function routeList(id){
@@ -252,19 +283,6 @@ function lineMenu(index,i){
     <div class="row">${btn('lineLike:'+index+':'+i,icon('heart',18,liked)+(liked?'좋아요 취소':'좋아요')+' '+s.likes.length,'secondary')}
     ${btn('comments:'+s.id+':'+to,icon('comment',18)+'댓글 '+visibleComments(s,to).length,'primary')}</div>
     ${db.readerVersion?btn('pathNote:'+s.id+':'+to,'여기까지의 전개에 감상 남기기','pick'):''}`)
-}
-function choosePiece(index,mode){
-  const {pieces}=pages[index]
-  const last=pieces.at(-1)
-  if(mode==='talk'&&pieces.length===1)return comments(last.s.id,last.to)
-  show(mode==='talk'?'댓글과 감상':mode==='hearts'?'어느 구절이 좋았나요?':'이 대목의 작가',
-    pieces.map(({s,text,to},i)=>{
-      const liked=s.likes.some(v=>v.user===db.me.id)
-      const action=mode==='hearts'?'lineLike:'+index+':'+i:mode==='talk'?'comments:'+s.id+':'+to:'line:'+index+':'+i
-      const count=visibleComments(s,to).length+(s.notes||[]).filter(n=>n.pos<=to).length
-      const mark=mode==='hearts'?icon('heart',17,liked)+(liked?' 취소':' 좋아요'):mode==='talk'?'댓글 '+count:''
-      return btn(action,'<strong>'+esc(s.name)+'　'+mark+'</strong><span>'+esc(short(text.trim()))+'</span>','pick')
-    }).join('')+(db.readerVersion&&mode==='talk'?btn('pathNote:'+last.s.id+':'+last.to,'여기까지의 전개에 감상 남기기','secondary wide'):''))
 }
 function comments(id,pos,kind='scene'){
   const s=m.get(id)
@@ -351,12 +369,21 @@ function bindEditor() {
 }
 
 function render(){
+  app.style.removeProperty('min-height')
   const [page,x,y]=location.hash.slice(1).split('/')
   const s=m.get(+x)
   form=null
   if (['read','fork','write'].includes(page) && (page!=='write'||x) && !s)
     app.innerHTML=header('안내')+'<p class="empty">볼 수 없는 장면입니다.</p>'+link('home','발견으로','primary wide')
-  else if(page==='read'&&s) app.innerHTML=reader(s.id)
+  else if(page==='read'&&s){
+    const opened=app.querySelector('#authors[open]')&&app.dataset.route===location.hash
+    app.dataset.route=location.hash
+    app.innerHTML=reader(s.id)
+    // A preview hides the rest of the story. Keep enough scroll range for
+    // its card to land at the same height as the one being dragged.
+    if(peek)app.style.minHeight=(peek.y+innerHeight)+'px'
+    if(opened&&$('#authors'))$('#authors').open=true
+  }
   else if(page==='write'||page==='fork'){
     const max=s && ends(s.body).includes(+y)?+y:s?.body.length
     app.innerHTML=editor(s,max,page==='fork')
@@ -365,6 +392,10 @@ function render(){
   else app.innerHTML=home()
 }
 function paint(){
+  // Safari's toolbar changes innerHeight mid-scroll. Keep page boundaries
+  // stable for comparisons, reactions and returning to this reading position.
+  readingLimit=history.state?.readingLimit||cardLimit()
+  expanded=null
   peek=null
   sheet.close()
   $('#notice').textContent=''
@@ -404,6 +435,7 @@ async function act(action,id,pos) {
     case 'authors':{
       if(peek)restorePeek()
       const section=$('#authors')
+      section.open=true
       section.focus({preventScroll:true})
       section.scrollIntoView()
       return
@@ -418,7 +450,6 @@ async function act(action,id,pos) {
     case 'keepPeek':return keepPeek()
     case 'jump':return $('.choice')?.scrollIntoView({block:'center'})
     case 'return':return history.back()
-    case 'writers':case 'hearts':case 'talk':return choosePiece(id,action)
     case 'line':return lineMenu(id,pos)
     case 'lineLike':{
       const {s}=pages[id].pieces[pos]
@@ -428,7 +459,7 @@ async function act(action,id,pos) {
     }
     case 'bookLike':
       await api({op:'bookLike',id,on:!s.bookLikes?.includes(db.me.id)})
-      return render()
+      render();$('.credits').open=true;return
     case 'comments':return comments(id,pos)
     case 'pathNote':return comments(id,pos,'path')
     case 'like':
@@ -461,28 +492,102 @@ async function act(action,id,pos) {
       $('#at').dispatchEvent(new Event('input',{bubbles:true}))
   }
 }
-let gesture
-app.addEventListener('pointerdown',e=>{
-  const page=e.target.closest('.choice')
-  gesture=page&&e.isPrimary&&e.button===0&&!e.target.closest('button,a')?
-    {pointer:e.pointerId,index:+page.dataset.page,x:e.clientX,y:e.clientY}:null
-  if(gesture)page.setPointerCapture(e.pointerId)
-})
-app.addEventListener('pointercancel',()=>gesture=null)
-app.addEventListener('pointerup',e=>{
-  if(!gesture||gesture.pointer!==e.pointerId)return
-  const {x,y,index}=gesture
-  gesture=null
-  const dx=e.clientX-x
-  if(Math.abs(dx)>42&&Math.abs(dx)>1.6*Math.abs(e.clientY-y)){
-    run(()=>flip(index,dx<0?1:-1))
-  }else if(Math.abs(dx)<6&&Math.abs(e.clientY-y)<6){
-    const piece=document.elementFromPoint(e.clientX,e.clientY)?.closest('.passage')
-    if(piece&&!window.getSelection().toString())piece.click()
+let gesture, settling=false, skipClick=false
+const translate=x=>'translate3d('+x+'px,0,0)'
+function drawDrag(g,dx){
+  const dir=dx<0?1:-1
+  if(dir!==g.dir){
+    g.dir=dir
+    g.other?.remove()
+    const next=adjacent(g.index,dir)
+    const target=next?.target??+location.hash.split('/')[1]
+    const page=variantPage(pages[g.index].fork,target,readingLimit)
+    g.leaf.insertAdjacentHTML('afterend',spread(page,g.index,next,true))
+    g.other=g.leaf.nextElementSibling
   }
+  g.dx=Math.min(g.width,Math.max(-g.width,dx))
+  g.leaf.style.transform=translate(g.dx)
+  g.other.style.transform=translate(g.dx+g.dir*g.width)
+}
+async function settle(g,advance){
+  if(!g.other)return
+  settling=true
+  try{
+    const dest=advance?-g.dir*g.width:0
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      const options={duration:Math.min(215,110+Math.abs(dest-g.dx)*.35),easing:'cubic-bezier(.19,.72,.27,1)',fill:'forwards'}
+      const motions=[g.leaf,g.other].map((el,i)=>el.animate(
+        [{transform:el.style.transform},{transform:translate(dest+i*g.dir*g.width)}],options))
+      if(advance&&g.leaf.offsetHeight!==g.other.offsetHeight)
+        motions.push(g.leaf.parentElement.animate(
+          [{height:g.leaf.offsetHeight+'px'},{height:g.other.offsetHeight+'px'}],options))
+      await Promise.allSettled(motions.map(a=>a.finished))
+      for(const a of motions)a.cancel()
+    }
+    if(advance&&g.leaf.isConnected)flip(g.index,g.dir)
+  }finally{
+    g.other.remove()
+    g.leaf.style.removeProperty('transform')
+    settling=false
+  }
+}
+function cancelDrag(){
+  const g=gesture
+  gesture=null
+  if(g?.other)settle(g,false)
+}
+app.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary){cancelDrag();return}
+  skipClick=false
+  if(settling||pending||e.button!==0||e.target.closest('button,a'))return
+  const leaf=e.target.closest('.choice')
+  if(!leaf)return
+  const index=+leaf.dataset.page
+  if(peek&&!atFork(pages[index],peek))return
+  gesture={pointer:e.pointerId,index,leaf,width:leaf.offsetWidth+14,
+    x:e.clientX,y:e.clientY,dx:0,lastX:e.clientX,lastTime:e.timeStamp,speed:0}
 })
+app.addEventListener('pointermove',e=>{
+  const g=gesture
+  if(!g||g.pointer!==e.pointerId)return
+  const dx=e.clientX-g.x,dy=e.clientY-g.y
+  if(!g.other){
+    if(Math.max(Math.abs(dx),Math.abs(dy))<8)return
+    skipClick=true
+    if(Math.abs(dx)<Math.abs(dy)*1.25){gesture=null;return}
+    g.leaf.setPointerCapture(e.pointerId)
+  }
+  const dt=e.timeStamp-g.lastTime
+  if(dt>0){
+    g.speed=(e.clientX-g.lastX)/dt
+    g.lastTime=e.timeStamp
+    g.lastX=e.clientX
+  }
+  drawDrag(g,dx)
+})
+app.addEventListener('pointerup',e=>{
+  const g=gesture
+  if(!g||g.pointer!==e.pointerId)return
+  gesture=null
+  if(!g.other)return
+  const distance=Math.abs(g.dx)
+  const speed=e.timeStamp-g.lastTime<90?-g.dir*g.speed:0
+  const advance=distance>=g.width*.24||distance>=42&&speed>.55
+  settle(g,advance&&speed>-.35)
+})
+for(const type of ['pointercancel','lostpointercapture']){
+  app.addEventListener(type,e=>{
+    // Touch starts with implicit capture on a text span. Transferring it to
+    // the card also sends lostpointercapture to that span.
+    if(gesture?.pointer===e.pointerId&&(type==='pointercancel'||e.target===gesture.leaf))cancelDrag()
+  })
+}
+window.addEventListener('blur',cancelDrag)
 document.addEventListener('keydown',e=>{
-  if(sheet.open||!$('.reading')||e.altKey||e.ctrlKey||e.metaKey)return
+  if(sheet.open||settling||gesture||!$('.reading')||e.altKey||e.ctrlKey||e.metaKey)return
+  if(['Enter',' '].includes(e.key)&&e.target.matches('.leaf .prose')){
+    e.preventDefault();toggleCredit(e.target.closest('.leaf'));return
+  }
   if(e.key==='Escape'&&peek){restorePeek();return}
   if(!['ArrowRight','ArrowLeft'].includes(e.key))return
   const choice=e.target.closest('.choice')||[...app.querySelectorAll('.choice')].find(el=>{
@@ -492,7 +597,12 @@ document.addEventListener('keydown',e=>{
   if(choice){e.preventDefault();run(()=>flip(+choice.dataset.page,e.key==='ArrowRight'?1:-1))}
 })
 document.addEventListener('click',e=>{
-  if(e.target.closest('.passage')&&window.getSelection().toString())return
+  if(settling||skipClick&&e.detail){skipClick=false;e.preventDefault();return}
+  const leaf=e.target.closest('.leaf')
+  if(leaf&&!e.target.closest('button,a,.reactions,.decision')){
+    if(!window.getSelection().toString())toggleCredit(leaf)
+    return
+  }
   const a=e.target.closest('a[href^="#"]')
   if(a && !e.ctrlKey && !e.metaKey){
     e.preventDefault()

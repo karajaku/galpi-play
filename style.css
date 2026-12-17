@@ -101,13 +101,25 @@ input[type=checkbox]{accent-color:var(--accent);height:19px;width:19px}
 .guide .cta{margin-left:auto}
 .book-view .reading{padding:0;margin-top:10px}
 .leaf{background:white;border-radius:19px;border:1px solid #e9e7f1;box-shadow:0 3px 13px #27235306;padding:0 clamp(14px,4.8vw,22px);scroll-margin-top:84px}
-.leaf+.leaf{margin-top:13px}
+.reading>*+*{margin-top:14px}
+.carousel{position:relative;overflow:hidden;overflow:clip;isolation:isolate;border-radius:19px}
+.carousel .incoming{position:absolute;inset:0 0 auto;pointer-events:none;margin:0}
+.carousel .choice{user-select:none;-webkit-user-select:none}
+.leaf .prose{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.leaf .prose:focus-visible{outline-offset:-3px;border-radius:12px}
+.credit{display:flex;align-items:center;gap:14px;min-height:51px}
+.credit+.credit{border-top:1px solid var(--line)}
+.credit small{display:block;font-size:12px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.credit .byline{text-align:left}
+summary{cursor:pointer;font-weight:600;padding:12px 0;font-size:14px;color:#63568e}
+#authors{border-top:1px solid var(--line)}
+.credits summary{padding:4px 0}
 .leaf .prose{padding:20px 0 17px;line-height:1.92;color:#26243b}
 .leaf .passage{cursor:pointer;border-radius:4px}
 @media(hover:hover){.passage:hover{background:#f1edff}}
 .choice{touch-action:pan-y pinch-zoom;outline-offset:1px;border-color:#dcd7f6}
-.choice:focus-visible{outline:2px solid #b0a5ff}
-.crossing,.decision,.reactions,.crossing b,.markers{display:flex;align-items:center}
+.choice:focus-visible{outline:2px solid #b0a5ff;outline-offset:-2px}
+.crossing,.decision,.crossing b,.markers{display:flex;align-items:center}
 .crossing{justify-content:space-between;color:var(--accent);padding:9px 0;border-bottom:1px solid var(--line)}
 .crossing b{font-size:14px;gap:6px}
 .crossing b span{font-size:12px;letter-spacing:0;color:#7b739c}
@@ -117,11 +129,9 @@ input[type=checkbox]{accent-color:var(--accent);height:19px;width:19px}
 .markers i{background:#ded9f4;border-radius:5px;width:6px;height:6px}
 .markers .here{width:15px;background:var(--accent)}
 .peeking{border-color:#9c8eeb;box-shadow:0 4px 25px #5a47bd14}
-@media(prefers-reduced-motion:no-preference){.peeking .prose{animation:enter .18s ease-out}}
-@keyframes enter{from{opacity:.3;transform:translateX(8px)}}
 .decision{padding:2px 0 16px;gap:8px}
 .decision button{font-size:14px;padding:10px 6px}
-.reactions{border-top:1px solid #efedf5;min-height:56px;gap:12px}
+.reactions{border-top:1px solid #efedf5;padding:5px 0}
 .reactions button{min-height:44px;flex-shrink:0;color:#69677c;font-size:14px;gap:5px}
 .reactions .reacted,.voted{color:#ce385e}
 .reactions .byline{font-weight:700;gap:7px;min-width:0;flex-shrink:1;margin-right:auto;color:#413c59}
@@ -140,7 +150,7 @@ input[type=checkbox]{accent-color:var(--accent);height:19px;width:19px}
 .note-tabs{margin:4px 0}
 .note-tabs button{font-size:15px;min-height:43px}
 .comment small{display:block;color:var(--muted);padding:3px 0}
-@media(max-width:355px){.crossing b,.decision button{font-size:12px}.turn{width:36px;height:36px}.reactions{gap:8px}.reactions button{font-size:13px}.guide{font-size:12px}}
+@media(max-width:355px){.crossing b,.decision button{font-size:12px}.turn{width:36px;height:36px}.credit{gap:8px}.reactions button{font-size:13px}.guide{font-size:12px}}
 
 .line-breaks{font-size:0;line-height:0;white-space:normal}
 .leaf .prose{font-family:"Nanum Myeongjo","AppleMyungjo","Malgun Gothic",serif;letter-spacing:-.035em;line-height:1.85}

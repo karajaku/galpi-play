@@ -54,51 +54,68 @@ export function model(scenes, now = Date.now()) {
   return {get:id=>byId.get(id), next, path, routes, feed, score}
 }
 
-// One source range can appear on several screens. Only real forks create a choice.
-export function readingCards(m,id,limit=240,columns=18){
-  const parts=m.path(id), cards=[]
-  let card
-  function start(fork=null){
-    card={fork,pieces:[],size:0}
-    cards.push(card)
+// Page breaks are presentation only. Retain exact source ranges for attribution.
+function paginate(block,limit,columns){
+  const text=block.pieces.map(p=>p.text).join('')
+  if(!text)return [block]
+  const bounds=ends(text)
+  const cost=[0], ink=[0]
+  for(const [i,end] of bounds.entries()){
+    const glyph=text.slice(bounds[i-1]||0,end)
+    cost.push(cost[i]+(glyph.includes('\n')?columns*.55:1))
+    ink.push(ink[i]+(glyph.trim()?1:0))
   }
-  start()
+  // Allocate the whole interval before choosing breaks. Reserve a share for
+  // the final page, even when a paragraph ends just before the end of a scene.
+  const n=bounds.length, minimum=Math.ceil(limit*.43)
+  let remaining=Math.min(Math.max(1,Math.round(cost[n]/limit)),Math.max(1,Math.floor(ink[n]/minimum)))
+  const cards=[]
+  let begin=0,source=0
+  while(begin<n){
+    let stop=n
+    if(remaining>1){
+      const goal=(cost[n]-cost[begin])/remaining
+      let best=Infinity
+      for(let j=begin+1;j<n;j++){
+        if(ink[n]-ink[j]<minimum*(remaining-1))break
+        if(ink[j]-ink[begin]<minimum)continue
+        const pos=bounds[j-1],length=cost[j]-cost[begin]
+        if(length>goal*1.3&&best<Infinity)break
+        const penalty=text[pos]==='\n'&&text[pos-1]!=='\n'?0:
+          /[.!?。…”’]/u.test(text[pos-1]) ? .12 : /\s/u.test(text[pos]) ? .26 : .38
+        const score=Math.abs(length-goal)/goal+penalty
+        if(score<best){stop=j;best=score}
+      }
+    }
+    const start=bounds[begin-1]||0, end=bounds[stop-1]
+    const pieces=[]
+    let offset=start
+    while(offset<end){
+      const p=block.pieces[source]
+      const from=p.from+offset-p.start
+      const to=Math.min(p.to,from+end-offset)
+      pieces.push({s:p.s,from,to,text:p.s.body.slice(from,to)})
+      offset+=to-from
+      if(to===p.to)source++
+    }
+    cards.push({fork:begin===0?block.fork:null,pieces,size:end-start})
+    begin=stop
+    remaining--
+  }
+  return cards
+}
+
+export function readingCards(m,id,limit=240,columns=18){
+  const parts=m.path(id), blocks=[]
+  let block={fork:null,pieces:[],size:0}
   function append(s,from,to){
     if(from>=to)return
-    const edges=ends(s.body.slice(from,to)).map(n=>n+from)
-    let i=0
-    while(from<to){
-      if(card.size>=limit || (card.size && to-from>limit-card.size && card.size>limit*.52))start()
-      const room=limit-card.size
-      let stop=to
-      let j=i,cost=0
-      // Line breaks consume space even in a paragraph with few characters.
-      while(j<edges.length){
-        const begin=j===i?from:edges[j-1]
-        const step=s.body[edges[j]-1]==='\n'?columns:edges[j]-begin
-        if(j>i&&cost+step>room)break
-        cost+=step
-        j++
-      }
-      if(j<edges.length){
-        j--
-        // Prefer paragraph breaks, then sentences, then a whole grapheme.
-        const floor=from+(edges[j]-from)*.48
-        let sentence=0,paragraph=0
-        for(let k=j;k>=i&&edges[k]>floor;k--){
-          const n=edges[k]
-          if(s.body[n]==='\n'&&s.body[n-1]!=='\n'){paragraph=n;break}
-          if(!sentence&&/[.!?。…”’]/u.test(s.body[n-1]))sentence=n
-        }
-        stop=paragraph||sentence||edges[j]
-        if(!s.body.slice(stop,to).trim())stop=to
-        while(i<edges.length&&edges[i]<=stop)i++
-      }
-      card.pieces.push({s,from,to:stop,text:s.body.slice(from,stop)})
-      card.size+=Math.min(room,cost)
-      from=stop
-      if(from<to)start()
-    }
+    const prev=block.pieces.at(-1)
+    if(prev?.s===s&&prev.to===from){
+      prev.to=to
+      prev.text=s.body.slice(prev.from,to)
+    }else block.pieces.push({s,from,to,start:block.size,text:s.body.slice(from,to)})
+    block.size+=to-from
   }
   for(const [i,{s,cut}] of parts.entries()){
     let from=0
@@ -117,11 +134,18 @@ export function readingCards(m,id,limit=240,columns=18){
       const keys=kids.map(k=>k.id)
       if(mid)keys.unshift(0)
       else if(active===-1)keys.unshift(-1)
-      start({id:s.id,pos,active,keys})
+      const fork={id:s.id,pos,active,keys}
+      // A short shared opening travels with every alternative, exactly once.
+      if(!block.fork&&block.size<limit*.43)block.fork=fork
+      else {
+        blocks.push(block)
+        block={fork,pieces:[],size:0}
+      }
     }
     append(s,from,cut)
   }
-  return cards
+  blocks.push(block)
+  return blocks.flatMap(b=>paginate(b,limit,columns))
 }
 
 // Continue only along an unambiguous chain. Stop at a choice or a marked ending.
