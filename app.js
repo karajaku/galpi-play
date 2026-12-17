@@ -1,5 +1,5 @@
-import {model, ends, readingCards, continuation} from './model.js?v=fd2'
-import {icon,logo,avatar} from './icons.js?v=fd2'
+import {model, ends, readingCards, continuation} from './model.js?v=wr2'
+import {icon,logo,avatar} from './icons.js?v=wr2'
 
 const portable=document.documentElement.hasAttribute('data-portable')
 const storagePrefix=portable?'galpi:v1:':''
@@ -36,7 +36,7 @@ function show(title,html) {
 function setData(data){db=data;m=model(db.scenes)}
 async function api(body) {
   if(portable){
-    const {browserState}=await import('./portable.js?v=fd2')
+    const {browserState}=await import('./portable.js?v=wr2')
     const data=browserState(body)
     setData(data)
     return data.result
@@ -109,8 +109,18 @@ function visibleComments(s,pos){
   return s.comments.filter(c=>(c.pos??s.body.length)<=pos)
 }
 let expanded=null
-function reactionBar({pieces},index){
-  return '<div class="reactions">'+pieces.map(({s,text,to},i)=>{
+function sentenceAction({pieces}){
+  const piece=pieces.find(p=>p.s.id===expanded.id)
+  if(!piece)return ''
+  const {s,limit}=piece, {from,to}=expanded
+  const quote=esc(s.body.slice(from,to))
+  const label='<span>'+icon('write',17)+'여기서 다르게 쓰기</span>'
+  return link('fork/'+s.id+'/'+limit+'/at/'+to,
+    label+'<small>'+esc(s.name)+' · '+quote+'</small>','write-here')
+}
+function reactionBar(page,index){
+  const {pieces}=page
+  return '<div class="reactions">'+sentenceAction(page)+pieces.map(({s,text,to},i)=>{
     const liked=s.likes.some(v=>v.user===db.me.id)
     const count=visibleComments(s,to).length+(s.notes||[]).filter(n=>n.pos<=to).length
     const quote=pieces.length>1?'<small>'+esc(short(text.trim(),28))+'</small>':''
@@ -119,10 +129,27 @@ function reactionBar({pieces},index){
       ${btn('comments:'+s.id+':'+to,icon('comment',19)+count,'','댓글과 전개 감상')}</div>`
   }).join('')+'</div>'
 }
+function passage(piece,first,open){
+  const {s,from,to,sentences}=piece
+  const breaks=first?piece.text.match(/^\s*\n/)?.[0]:''
+  let offset=from,html=''
+  if(breaks){
+    html='<span class="line-breaks">'+breaks+'</span>'
+    offset+=breaks.length
+  }
+  for(const range of sentences){
+    const start=Math.max(from,range.from), end=Math.min(to,range.to)
+    const selected=open&&expanded.id===s.id&&expanded.to===range.to
+    html+=esc(s.body.slice(offset,start))
+    html+=`<span class="sentence" role="button" tabindex="0" aria-pressed="${selected}" data-from="${range.from}" data-to="${range.to}">${esc(s.body.slice(start,end))}</span>`
+    offset=end
+  }
+  return `<span class="passage" data-scene="${s.id}" data-offset="${from}">${html}${esc(s.body.slice(offset,to))}</span>`
+}
 function spread(page,index,preview=peek,incoming=false){
   const {fork,pieces}=page
   const alt=preview&&atFork(page,preview)
-  const open=!incoming&&expanded===index
+  const open=!incoming&&expanded?.index===index
   let nav='',position=''
   if(fork){
     const {keys,active}=fork
@@ -136,31 +163,42 @@ function spread(page,index,preview=peek,incoming=false){
       ${btn('left:'+index,icon('back'),'turn prev','이전 전개')}
       ${btn('right:'+index,icon('back'),'turn next','다음 전개')}</div>`
   }
-  const body=pieces.map((p,i)=>`<span class="passage">${i===0?esc(p.text).replace(/^\s*\n/,v=>'<span class="line-breaks">'+v+'</span>'):esc(p.text)}</span>`).join('')
+  const body=pieces.map((p,i)=>passage(p,i===0,open)).join('')
   const leaf=`<section class="leaf${fork?' choice':''}${alt?' peeking':''}${incoming?' incoming':''}" data-page="${index}" ${incoming?'inert aria-hidden="true"':fork?'id="'+anchorId(fork)+'" tabindex="-1"':''}>
-    ${nav}<div class="prose" tabindex="0" role="button" aria-expanded="${open}" aria-description="작가와 반응 보기 또는 접기">${body}</div>
+    ${nav}<div class="prose" role="group" aria-label="문장을 선택해 다르게 쓰기 또는 반응 보기">${body}</div>
     ${pieces.length?(open?reactionBar(page,index):''):'<p class="hint">여기까지 읽었어요. 옆으로 넘겨 다음 이야기를 보세요.</p>'}
     ${alt?`<div class="preview-position" role="status">다른 전개 ${position}</div><div class="decision">${btn('cancelPeek','비교 닫기','secondary') }${btn('keepPeek','이 전개로 계속 읽기','primary')}</div>`:''}
   </section>`
   return fork&&!incoming?'<div class="carousel"><div class="track">'+leaf+'</div></div>':leaf
 }
-function toggleCredit(leaf){
+function toggleCredit(leaf,sentence){
   const index=+leaf.dataset.page
-  const wasOpen=index===expanded
+  const close=expanded?.index===index&&(!sentence||sentence.getAttribute('aria-pressed')==='true')
   const before=leaf.getBoundingClientRect().top
   $('.reading .reactions')?.remove()
-  $('.reading [aria-expanded="true"]')?.setAttribute('aria-expanded','false')
+  $('.reading [aria-pressed="true"]')?.setAttribute('aria-pressed','false')
   expanded=null
-  if(!wasOpen&&pages[index].pieces.length){
-    expanded=index
-    const text=leaf.querySelector('.prose')
-    text.setAttribute('aria-expanded','true')
-    text.insertAdjacentHTML('afterend',reactionBar(pages[index],index))
-    const delta=leaf.getBoundingClientRect().top-before
-    if(delta)window.scrollBy(0,delta)
-    const bar=leaf.querySelector('.reactions')
-    const bottom=bar.getBoundingClientRect().bottom
-    if(bottom>innerHeight-90)window.scrollBy(0,Math.min(bottom-innerHeight+90,Math.max(0,before-65)))
+  if(close||!pages[index].pieces.length)return
+  const delta=leaf.getBoundingClientRect().top-before
+  if(delta)window.scrollBy(0,delta)
+  expanded={index}
+  if(sentence){
+    const piece=sentence.closest('.passage')
+    const from=+sentence.dataset.from,to=+sentence.dataset.to
+    // Save a source anchor, since a new branch can change pagination.
+    const offset=Math.max(from,+piece.dataset.offset)
+    const top=sentence.getBoundingClientRect().top
+    expanded={index,id:+piece.dataset.scene,from,to,offset,top,y:scrollY}
+    sentence.setAttribute('aria-pressed','true')
+  }
+  leaf.querySelector('.prose').insertAdjacentHTML('afterend',reactionBar(pages[index],index))
+  const bar=leaf.querySelector('.reactions')
+  const bottom=bar.getBoundingClientRect().bottom
+  const room=Math.max(0,(expanded.top??before)-72)
+  if(bottom>innerHeight-90){
+    const action=bar.querySelector('.write-here')
+    const needed=action?Math.max(0,action.getBoundingClientRect().bottom-innerHeight+90):0
+    window.scrollBy(0,Math.max(needed,Math.min(bottom-innerHeight+90,room)))
   }
 }
 function variantPage(fork,target,limit){
@@ -318,24 +356,25 @@ function shelf() {
     <section class="section">${rows.map(s=>pick(s,title(s))).join('')||'<p class="empty">아직 글이 없어요. 발견에서 시작해 보세요.</p>'}
     ${db.blocked.length?'<h2>차단한 작가</h2>'+db.blocked.map(u=>btn('unblock:'+u.id,esc(u.name)+' · 차단 해제','pick')).join(''):''}</section>${nav('shelf')}`
 }
-function editor(s,max,fork) {
+function editor(s,max,fork,selected) {
   const base=s?.body.slice(0,max)||'', key='draft:'+location.hash
   const old=storage.read(key,{})
   const points=ends(base)
   const sentence=base.search(/[.!?。]/)+1
-  const start=fork && sentence && sentence<max && points.includes(sentence)?sentence:max
+  const writing=points.includes(selected)
+  const start=writing?selected:fork&&sentence&&sentence<max&&points.includes(sentence)?sentence:max
   const prefix=s ? m.path(s.id).slice(0,-1).map(part=>part.text).join('') : ''
   form={key,s,base,prefix,points,request:old.request||crypto.randomUUID()}
-  return header(s?'다음 장면 쓰기':'새 글')+
+  return header(writing?'여기서 다르게 쓰기':s?'다음 장면 쓰기':'새 글')+
     `<form id="write" class="pad stack">
-      ${s?`<h2>${title(s)}</h2><div class="bar"><strong>여기까지 이어받기</strong>${small('본문에서 위치 선택')}</div>
+      ${s?`<h2>${title(s)}</h2>${writing?'<p class="meta">'+esc(s.name)+'의 글에서 새 전개를 시작해요. 원문은 그대로 남아요.</p>':''}<div class="bar"><strong>여기까지 이어받기</strong>${small('본문에서 위치 선택')}</div>
       <div id="cut" class="cut"></div>
       <div class="row">${square('minus','back','한 글자 앞으로')}<input type="range" aria-label="이어받을 위치" id="at" min="0" max="${points.length-1}" value="${old.at??points.indexOf(start)}">${square('plus','arrow','한 글자 뒤로')}</div>
       ${small('첫 글자 앞에서 쓰려면 '+link('write','새 글')+'을 선택하세요.')}`:
       `<input id="title" aria-label="제목" placeholder="제목 (선택)" maxlength="60" value="${esc(old.title)}">`}
       <textarea id="body" rows="6" placeholder="한 단어부터, 자유롭게 써 보세요." aria-label="본문" maxlength="10000" required></textarea>
       <label class="row"><input type="checkbox" id="end" ${old.end?'checked':''}>여기서 완결</label>
-      <h2>미리보기</h2><div class="prose preview"></div>
+      <h2>미리보기</h2><div class="prose preview${writing?' joined':''}"${writing?' tabindex="0" role="region" aria-label="앞부분과 새 전개 미리보기"':''}></div>
       <p class="meta">${portable?'체험판에서 쓴 글은 이 브라우저에만 저장돼요. 공개되거나 다른 기기와 동기화되지 않아요.':'게시하면 다른 사람이 글의 일부 또는 전체를 이어 쓸 수 있어요. 게시한 본문은 고정됩니다.'}</p>
       <button class="primary wide">${portable?'이 기기에 저장':'게시하기'}</button>
     </form>`
@@ -352,7 +391,12 @@ function bindEditor() {
       if(end && (end.bottom>box.getBoundingClientRect().bottom||end.top<box.getBoundingClientRect().top))
         box.scrollTop+=end.bottom-box.getBoundingClientRect().top-box.clientHeight/2
     }
-    $('.preview').innerHTML=esc(prefix+base.slice(0,cut))+'<b>'+esc(body.value||'…')+'</b>'
+    const box=$('.preview')
+    box.innerHTML=esc(prefix+base.slice(0,cut))+'<b>'+esc(body.value||'…')+'</b>'
+    if(box.classList.contains('joined')&&(!e||e.target===at||e.target===body)){
+      const start=box.querySelector('b').getClientRects()[0]
+      if(start)box.scrollTop+=start.top-box.getBoundingClientRect().top-box.clientHeight*.45
+    }
     if(e) form.request=crypto.randomUUID()
     storage.save(key,{body:body.value,at:index,title:$('#title')?.value,end:$('#end').checked,request:form.request})
   }
@@ -371,7 +415,7 @@ function bindEditor() {
 
 function render(){
   app.style.removeProperty('min-height')
-  const [page,x,y]=location.hash.slice(1).split('/')
+  const [page,x,y,at,pos]=location.hash.slice(1).split('/')
   const s=m.get(+x)
   form=null
   if (['read','fork','write'].includes(page) && (page!=='write'||x) && !s)
@@ -387,22 +431,39 @@ function render(){
   }
   else if(page==='write'||page==='fork'){
     const max=s && ends(s.body).includes(+y)?+y:s?.body.length
-    app.innerHTML=editor(s,max,page==='fork')
+    app.innerHTML=editor(s,max,page==='fork',at==='at'?+pos:null)
     bindEditor()
   } else if(page==='shelf') app.innerHTML=shelf()
   else app.innerHTML=home()
+}
+function writeFromSentence(hash){
+  if(!expanded?.id||!m.get(expanded.id))return toast('지금은 볼 수 없는 장면이에요.')
+  const {id,offset,top,y}=expanded
+  const resume={id,offset,top,peek}
+  history.replaceState({...history.state,readingLimit,y,i:-1,resume},'')
+  history.pushState({back:true,fromSentence:true},'',hash)
+  paint()
+}
+function restoreSentence({id,offset,top}){
+  const fragments=app.querySelectorAll('.passage[data-scene="'+id+'"]')
+  const piece=[...fragments].find(el=>+el.dataset.offset<=offset&&offset<+el.dataset.offset+el.textContent.length)
+  const sentence=piece&&[...piece.querySelectorAll('.sentence')].find(el=>
+    +el.dataset.from<=offset&&offset<+el.dataset.to)
+  if(sentence)window.scrollBy(0,sentence.getBoundingClientRect().top-top)
 }
 function paint(){
   // Safari's toolbar changes innerHeight mid-scroll. Keep page boundaries
   // stable for comparisons, reactions and returning to this reading position.
   readingLimit=history.state?.readingLimit||cardLimit()
   expanded=null
-  peek=null
+  const resume=history.state?.resume
+  peek=resume?.peek??null
   sheet.close()
   $('#notice').textContent=''
   render()
   const state=history.state
   window.scrollTo(0,state?.y||0)
+  if(resume)restoreSentence(resume)
   const deep=location.hash.match(/^#read\/\d+\/fork\/(\d+)$/)
   if(deep&&state?.y==null)app.querySelector('[id^="fork-'+deep[1]+'-"]')?.scrollIntoView({block:'center'})
   if (state?.i>=0) app.querySelectorAll('a,button')[state.i]?.focus({preventScroll:true})
@@ -410,7 +471,7 @@ function paint(){
 function go(hash,replace=false){
   if(!replace) {
     const i=[...app.querySelectorAll('a,button')].indexOf(document.activeElement)
-    history.replaceState({...history.state,y:scrollY,i},'')
+    history.replaceState({...history.state,y:scrollY,i,resume:null},'')
     history.pushState({back:true},'',hash)
   }else history.replaceState({back:history.state?.back},'',hash)
   paint()
@@ -587,8 +648,8 @@ for(const type of ['pointercancel','lostpointercapture']){
 window.addEventListener('blur',cancelDrag)
 document.addEventListener('keydown',e=>{
   if(sheet.open||settling||gesture||!$('.reading')||e.altKey||e.ctrlKey||e.metaKey)return
-  if(['Enter',' '].includes(e.key)&&e.target.matches('.leaf .prose')){
-    e.preventDefault();toggleCredit(e.target.closest('.leaf'));return
+  if(['Enter',' '].includes(e.key)&&e.target.matches('.sentence')){
+    e.preventDefault();toggleCredit(e.target.closest('.leaf'),e.target);return
   }
   if(e.key==='Escape'&&peek){restorePeek();return}
   if(!['ArrowRight','ArrowLeft'].includes(e.key))return
@@ -604,13 +665,17 @@ document.addEventListener('click',e=>{
   if(leaf&&!e.target.closest('button,a,.reactions,.decision')){
     if(leaf.classList.contains('choice')&&e.clientX>leaf.getBoundingClientRect().right)
       return run(()=>flip(+leaf.dataset.page,1))
-    if(!window.getSelection().toString())toggleCredit(leaf)
+    if(!window.getSelection().toString())toggleCredit(leaf,e.target.closest('.sentence'))
     return
   }
   const a=e.target.closest('a[href^="#"]')
   if(a && !e.ctrlKey && !e.metaKey){
     e.preventDefault()
-    run(async()=>{await api();go(a.hash)})
+    run(async()=>{
+      await api()
+      if(a.classList.contains('write-here'))writeFromSentence(a.hash)
+      else go(a.hash)
+    })
     return
   }
   const button=e.target.closest('[data-do]')
@@ -627,7 +692,13 @@ document.addEventListener('submit',e=>{
       const {s,key,points,request}=form
       const id=await api({op:'post',parent:s?.id,cut:points[$('#at')?.value],body:$('#body').value,
         title:$('#title')?.value,end:$('#end').checked,key:request})
-      storage.save(key,null);go('#read/'+id,true);toast(portable?'이 브라우저에 저장했어요.':'새 장면을 게시했어요.')
+      storage.save(key,null)
+      if(history.state?.fromSentence){
+        history.replaceState({back:true,returnTo:true},'','#read/'+id)
+        paint()
+        app.querySelector('.passage[data-scene="'+id+'"]')?.scrollIntoView({block:'center'})
+      }else go('#read/'+id,true)
+      toast(portable?'이 브라우저에 저장했어요.':'새 장면을 게시했어요.')
     }else if(f.id==='profile'){
       await api({op:'name',name:f.querySelector('input').value});sheet.close();render()
     }else if(f.id==='comment'){

@@ -86,6 +86,7 @@ input[type=checkbox]{accent-color:var(--accent);height:19px;width:19px}
 .cut span{color:#858396}
 .preview{border-left:3px solid #c6bdf3;padding-left:13px}
 .preview b{color:var(--accent);font-weight:normal}
+.preview.joined{max-height:26dvh;overflow:auto;overflow-anchor:none}
 .comment{padding:13px 0;border-bottom:1px solid var(--line);white-space:pre-wrap}
 .comment strong{display:block;font-size:13px;color:var(--accent)}
 @media(max-width:375px){.hero{min-height:216px;padding:17px;background-position:60% center}.hero h1{font-size:25px}.hero p{font-size:14px}.actions{font-size:13px;gap:10px}.row{gap:6px}.primary,.secondary{font-size:14px;padding:11px}.cta{padding:0 10px}}
@@ -109,7 +110,7 @@ input[type=checkbox]{accent-color:var(--accent);height:19px;width:19px}
 .carousel .incoming{position:absolute;inset:0 0 auto;pointer-events:none;margin:0}
 .carousel .choice{user-select:none;-webkit-user-select:none}
 .leaf .prose{cursor:pointer;-webkit-tap-highlight-color:transparent}
-.leaf .prose:focus-visible{outline-offset:-3px;border-radius:12px}
+.sentence:focus-visible{outline-offset:2px;border-radius:3px}
 .credit{display:flex;align-items:center;gap:14px;min-height:51px}
 .credit+.credit{border-top:1px solid var(--line)}
 .credit small{display:block;font-size:12px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -118,8 +119,12 @@ summary{cursor:pointer;font-weight:600;padding:12px 0;font-size:14px;color:#6356
 #authors{border-top:1px solid var(--line)}
 .credits summary{padding:4px 0}
 .leaf .prose{padding:20px 0 17px;line-height:1.92;color:#26243b}
-.leaf .passage{cursor:pointer;border-radius:4px}
-@media(hover:hover){.passage:hover{background:#f1edff}}
+.sentence{cursor:pointer;border-radius:4px}
+@media(hover:hover){.sentence:hover{background:#f1edff}}
+.sentence[aria-pressed=true]{background:#ede9ff;color:#3e308b}
+.write-here{display:flex;flex-direction:column;align-items:stretch;gap:4px;border-radius:13px;padding:11px 14px;margin:7px 0 4px;color:var(--accent);background:var(--soft)}
+.write-here span{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:700}
+.write-here small{font-size:13px;color:#625b81;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .choice{touch-action:pan-y pinch-zoom;outline-offset:1px;border-color:#dcd7f6}
 .choice:focus-visible{outline:2px solid #b0a5ff;outline-offset:-2px}
 .choice .prose{padding-top:24px}

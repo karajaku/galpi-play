@@ -105,6 +105,20 @@ function paginate(block,limit,columns){
   return cards
 }
 
+// Segment the inherited scene once, before clipping its sentences to pages.
+// Offsets use the same UTF-16 indices as scene cuts and String.slice.
+const sentences=new Intl.Segmenter('ko',{granularity:'sentence'})
+export function sentenceRanges(text){
+  const ranges=[]
+  for(const {segment,index} of sentences.segment(text)){
+    const clean=segment.trim()
+    if(!clean)continue
+    const from=index+segment.indexOf(clean)
+    ranges.push({from,to:from+clean.length})
+  }
+  return ranges
+}
+
 export function readingCards(m,id,limit=240,columns=18){
   const parts=m.path(id), blocks=[]
   let block={fork:null,pieces:[],size:0}
@@ -145,7 +159,21 @@ export function readingCards(m,id,limit=240,columns=18){
     append(s,from,cut)
   }
   blocks.push(block)
-  return blocks.flatMap(b=>paginate(b,limit,columns))
+  const cards=blocks.flatMap(b=>paginate(b,limit,columns))
+  const sources=new Map(parts.map(({s,text,cut})=>[s.id,{cut,ranges:sentenceRanges(text),cursor:0}]))
+  for(const card of cards)for(const piece of card.pieces){
+    const source=sources.get(piece.s.id)
+    piece.limit=source.cut
+    piece.sentences=[]
+    while(source.cursor<source.ranges.length){
+      const range=source.ranges[source.cursor]
+      if(range.from>=piece.to)break
+      piece.sentences.push(range)
+      if(range.to>piece.to)break
+      source.cursor++
+    }
+  }
+  return cards
 }
 
 // Continue only along an unambiguous chain. Stop at a choice or a marked ending.
